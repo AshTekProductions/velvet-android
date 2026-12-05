@@ -18,6 +18,7 @@ class FeedbackEvent {
     required this.flow,
     required this.createdAt,
     this.rating,
+    this.motorCount,
   }) : assert(kind != FeedbackKind.rating || rating != null);
 
   final FeedbackKind kind;
@@ -28,6 +29,11 @@ class FeedbackEvent {
 
   /// 1..5 when [kind] is [FeedbackKind.rating].
   final int? rating;
+
+  /// Independently driven motors in the session the feedback was about
+  /// (1 for single-motor devices). Null for feedback given before Velvet 1.3,
+  /// which counts fully for every device.
+  final int? motorCount;
 }
 
 /// Learned affinity for each pattern feature. Inspectable by the user.
@@ -71,7 +77,20 @@ class PreferenceLearner {
   static const double _clampWeight = 5;
   static const double dislikedThreshold = -1.5;
 
-  LearnedWeights compute(Iterable<FeedbackEvent> events, DateTime now) {
+  /// Weight of feedback that was given about a different motor layout than
+  /// the device in use: the same pattern feels different on one motor than on
+  /// two moving independently, so it still counts, but less. Never applied
+  /// to "Never again", which always counts fully.
+  static const double otherLayoutWeight = 0.5;
+
+  /// Learned weights from [events]. With [motorCount] (the motors of the
+  /// device in use), feedback about another motor layout counts at
+  /// [otherLayoutWeight]; without it, every event counts fully.
+  LearnedWeights compute(
+    Iterable<FeedbackEvent> events,
+    DateTime now, {
+    int? motorCount,
+  }) {
     final Map<IntensityStyle, double> styles = <IntensityStyle, double>{};
     final Map<Waveform, double> waves = <Waveform, double>{};
     final Map<PatternFlow, double> flows = <PatternFlow, double>{};
@@ -80,7 +99,16 @@ class PreferenceLearner {
       count++;
       final double ageDays =
           math.max(0, now.difference(e.createdAt).inHours) / 24.0;
-      final double decay = math.pow(0.5, ageDays / halfLife.inDays).toDouble();
+      // "Never again" is a boundary, not a taste: it counts fully on every device.
+      final bool sameLayout =
+          motorCount == null ||
+          e.motorCount == null ||
+          e.motorCount == motorCount;
+      final double layout = (sameLayout || e.kind == FeedbackKind.neverAgain)
+          ? 1.0
+          : otherLayoutWeight;
+      final double decay =
+          math.pow(0.5, ageDays / halfLife.inDays).toDouble() * layout;
       final (double all, double texture) = switch (e.kind) {
         FeedbackKind.moreLikeThis => (1.0, 1.0),
         // "Never again" is about what was happening: texture and flow, strongly.

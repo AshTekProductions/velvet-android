@@ -30,6 +30,7 @@ class SessionEntry {
     this.rating,
     this.liked,
     this.notes,
+    this.channels = const <ChannelTrace>[],
   });
 
   final String id;
@@ -54,6 +55,104 @@ class SessionEntry {
   final bool? liked;
   final String? notes;
   final bool favourite;
+
+  /// Per-motor recordings for multi-motor devices, on the same time base as
+  /// [samples] (which then holds the strongest motor). Empty for single-motor
+  /// devices and for sessions recorded before Velvet 1.3.
+  final List<ChannelTrace> channels;
+
+  /// Motors the session drove, if known: the channel count for multi-motor
+  /// recordings, 1 for any other session with a recorded device.
+  int? get motorCount =>
+      channels.isNotEmpty ? channels.length : (deviceModel == null ? null : 1);
+
+  /// The same entry attributed to [newProfileId].
+  SessionEntry withProfileId(int? newProfileId) => SessionEntry(
+    id: id,
+    name: name,
+    profileId: newProfileId,
+    startedAt: startedAt,
+    duration: duration,
+    durationApproximate: durationApproximate,
+    stopReason: stopReason,
+    stopConfirmation: stopConfirmation,
+    spec: spec,
+    deviceModel: deviceModel,
+    peakPercent: peakPercent,
+    averagePercent: averagePercent,
+    samples: samples,
+    sampleInterval: sampleInterval,
+    rating: rating,
+    liked: liked,
+    notes: notes,
+    favourite: favourite,
+    channels: channels,
+  );
+}
+
+/// What one motor of a multi-motor device was commanded to do. Recorded data only.
+@immutable
+class ChannelTrace {
+  const ChannelTrace({
+    required this.label,
+    required this.peakPercent,
+    required this.averagePercent,
+    required this.samples,
+  });
+
+  /// Most motors a recording may hold (native MAX_ACTUATOR_CHANNELS).
+  static const int maxChannels = 8;
+
+  final String label;
+  final int peakPercent;
+  final int averagePercent;
+
+  /// 0..100, one value per [SessionEntry.sampleInterval].
+  final Uint8List samples;
+
+  JsonMap toJson() => <String, Object?>{
+    'label': label,
+    'peakPercent': peakPercent,
+    'averagePercent': averagePercent,
+    'samples': samples.toList(),
+  };
+
+  static ChannelTrace fromJson(JsonMap m) => ChannelTrace(
+    label: m.readString('label', maxLength: 32),
+    peakPercent: m.readInt('peakPercent', min: 0, max: 100),
+    averagePercent: m.readInt('averagePercent', min: 0, max: 100),
+    samples: readPercentSamples(m['samples'], 'channel samples'),
+  );
+
+  /// Strictly reads an optional list of traces. Every trace must cover
+  /// exactly [sampleCount] points, so they line up with the overall graph.
+  static List<ChannelTrace> listFromJson(Object? raw, int sampleCount) {
+    if (raw == null) return const <ChannelTrace>[];
+    final List<Object?> list = asJsonList(raw, 'channels');
+    if (list.length < 2 || list.length > maxChannels) {
+      throw const FormatException('Bad channel count');
+    }
+    final List<ChannelTrace> traces = list
+        .map((Object? c) => fromJson(asJsonMap(c, 'channel')))
+        .toList(growable: false);
+    if (traces.any((ChannelTrace t) => t.samples.length != sampleCount)) {
+      throw const FormatException('Channel samples do not line up');
+    }
+    return List<ChannelTrace>.unmodifiable(traces);
+  }
+}
+
+/// Reads 0..100 integer samples (at most 4000), throwing on anything else.
+Uint8List readPercentSamples(Object? raw, String what) {
+  final List<Object?> list = asJsonList(raw, what);
+  if (list.length > 4000) throw FormatException('Too many $what');
+  final Uint8List out = Uint8List(list.length);
+  for (int i = 0; i < list.length; i++) {
+    final Object? v = list[i];
+    if (v is! int || v < 0 || v > 100) throw FormatException('Bad $what');
+    out[i] = v;
+  }
+  return out;
 }
 
 enum ArchiveFilter { all, liked, disliked, favourites }
@@ -72,8 +171,8 @@ class SessionRepository {
       '''INSERT OR IGNORE INTO sessions (id, name, profile_id, started_at, duration_ms,
            duration_approximate, stop_reason, stop_confirmation, spec_json, device_model,
            peak_percent, average_percent, samples, sample_interval_ms, rating, liked,
-           notes, favourite)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);''',
+           notes, favourite, channels_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);''',
       <Object?>[
         e.id,
         e.name,
@@ -93,6 +192,11 @@ class SessionRepository {
         e.liked == null ? null : (e.liked! ? 1 : -1),
         e.notes,
         e.favourite ? 1 : 0,
+        e.channels.isEmpty
+            ? null
+            : jsonEncode(
+                e.channels.map((ChannelTrace c) => c.toJson()).toList(),
+              ),
       ],
     );
   }
@@ -199,9 +303,23 @@ class SessionRepository {
     _db.execute('DELETE FROM sessions;');
   }
 
+  /// Traces were validated before they were stored. If one is somehow
+  /// damaged, the entry is still shown with its overall graph rather than
+  /// making the archive unreadable.
+  static List<ChannelTrace> _channelsFromColumn(String? json, int sampleCount) {
+    if (json == null) return const <ChannelTrace>[];
+    try {
+      return ChannelTrace.listFromJson(jsonDecode(json), sampleCount);
+    } on FormatException {
+      return const <ChannelTrace>[];
+    }
+  }
+
   SessionEntry _fromRow(Row r) {
     final String? specJson = r['spec_json'] as String?;
     final int? liked = r['liked'] as int?;
+    final String? channelsJson = r['channels_json'] as String?;
+    final Uint8List samples = r['samples'] as Uint8List;
     return SessionEntry(
       id: r['id'] as String,
       name: r['name'] as String,
@@ -219,12 +337,13 @@ class SessionRepository {
       deviceModel: r['device_model'] as String?,
       peakPercent: r['peak_percent'] as int,
       averagePercent: r['average_percent'] as int,
-      samples: r['samples'] as Uint8List,
+      samples: samples,
       sampleInterval: Duration(milliseconds: r['sample_interval_ms'] as int),
       rating: r['rating'] as int?,
       liked: liked == null ? null : liked == 1,
       notes: r['notes'] as String?,
       favourite: (r['favourite'] as int) == 1,
+      channels: _channelsFromColumn(channelsJson, samples.length),
     );
   }
 }

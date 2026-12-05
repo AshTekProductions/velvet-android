@@ -236,6 +236,14 @@ class SessionController extends ChangeNotifier {
     channelShares: channelSharesFor(_profiles.active, _state.device),
   );
 
+  /// Motors of the connected, identified device (1 for single-motor), or null
+  /// with no device. Used so learning knows which motor layout feedback is about.
+  int? get connectedMotorCount {
+    final DeviceCapabilities? caps = _state.device.capabilities;
+    if (caps == null) return null;
+    return caps.channels.isEmpty ? 1 : caps.channels.length;
+  }
+
   /// The active profile's per-motor shares for the connected device, or null
   /// for single-motor devices. Learned preferences never touch these: they are
   /// explicit user limits, enforced natively below the overall cap.
@@ -256,7 +264,11 @@ class SessionController extends ChangeNotifier {
         ? _learner.adaptiveTarget(
             start,
             profile.preferences.style,
-            _profiles.learnedWeightsFor(profile.id, now: _clock()),
+            _profiles.learnedWeightsFor(
+              profile.id,
+              now: _clock(),
+              motorCount: connectedMotorCount,
+            ),
           )
         : start;
     return PatternSpec(
@@ -316,7 +328,11 @@ class SessionController extends ChangeNotifier {
     _recordLive(FeedbackKind.neverAgain);
     final PatternSpec next = _learner.alternative(
       spec,
-      _profiles.learnedWeightsFor(_profiles.active.id, now: _clock()),
+      _profiles.learnedWeightsFor(
+        _profiles.active.id,
+        now: _clock(),
+        motorCount: connectedMotorCount,
+      ),
       _random,
     );
     await _core.updateSpec(next);
@@ -329,7 +345,11 @@ class SessionController extends ChangeNotifier {
     await _core.updateSpec(
       _learner.alternative(
         spec,
-        _profiles.learnedWeightsFor(_profiles.active.id, now: _clock()),
+        _profiles.learnedWeightsFor(
+          _profiles.active.id,
+          now: _clock(),
+          motorCount: connectedMotorCount,
+        ),
         _random,
       ),
     );
@@ -346,6 +366,7 @@ class SessionController extends ChangeNotifier {
         waveform: spec.waveform,
         flow: spec.flow,
         createdAt: _clock(),
+        motorCount: connectedMotorCount,
       ),
       // Not linked: the running session is not in the archive yet.
     );
@@ -373,6 +394,7 @@ class SessionController extends ChangeNotifier {
             flow: spec.flow,
             createdAt: now,
             rating: rating,
+            motorCount: entry.motorCount,
           ),
           sessionId: entry.id,
         );
@@ -386,6 +408,7 @@ class SessionController extends ChangeNotifier {
             waveform: spec.waveform,
             flow: spec.flow,
             createdAt: now,
+            motorCount: entry.motorCount,
           ),
           sessionId: entry.id,
         );
@@ -406,6 +429,7 @@ class SessionController extends ChangeNotifier {
         waveform: spec.waveform,
         flow: spec.flow,
         createdAt: _clock(),
+        motorCount: entry.motorCount,
       ),
       sessionId: entry.id,
     );

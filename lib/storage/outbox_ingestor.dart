@@ -118,23 +118,7 @@ class OutboxIngestor {
   }
 
   static SessionEntry _withOwner(SessionEntry e, int? profileId) =>
-      SessionEntry(
-        id: e.id,
-        name: e.name,
-        profileId: profileId,
-        startedAt: e.startedAt,
-        duration: e.duration,
-        durationApproximate: e.durationApproximate,
-        stopReason: e.stopReason,
-        stopConfirmation: e.stopConfirmation,
-        spec: e.spec,
-        deviceModel: e.deviceModel,
-        peakPercent: e.peakPercent,
-        averagePercent: e.averagePercent,
-        samples: e.samples,
-        sampleInterval: e.sampleInterval,
-        favourite: false,
-      );
+      e.withProfileId(profileId);
 
   /// Strictly validates one native record. Returns null if anything is wrong.
   static SessionEntry? parseRecord(String json) {
@@ -185,6 +169,7 @@ class OutboxIngestor {
           milliseconds: m.readInt('sampleIntervalMs', min: 1, max: 3600000),
         ),
         favourite: false,
+        channels: ChannelTrace.listFromJson(m['channels'], samples.length),
       );
     } on FormatException {
       return null;

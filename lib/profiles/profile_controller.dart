@@ -69,8 +69,17 @@ class ProfileController extends ChangeNotifier {
   SafetyLimits effectiveLimits(SafetyLimits global) =>
       global.restrictedBy(_active.boundaries);
 
-  LearnedWeights learnedWeightsFor(int profileId, {DateTime? now}) => _learner
-      .compute(_repository.feedbackFor(profileId), now ?? DateTime.now());
+  /// Learned weights for [profileId]. With [motorCount] (the connected
+  /// device's motors), feedback about another motor layout counts less.
+  LearnedWeights learnedWeightsFor(
+    int profileId, {
+    DateTime? now,
+    int? motorCount,
+  }) => _learner.compute(
+    _repository.feedbackFor(profileId),
+    now ?? DateTime.now(),
+    motorCount: motorCount,
+  );
 
   Future<ProfileSwitchResult> select(int profileId) async {
     if (profileId == _active.id) return ProfileSwitchResult.unchanged;

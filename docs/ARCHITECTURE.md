@@ -32,6 +32,10 @@ Everything that has to keep working when the UI is gone runs natively, independe
 - **Never interpreted as feedback:** stops of every kind (emergency, notification, time, battery, daily, connection loss, profile change, wellbeing check-in, wipe, uninstall). The learner can only receive explicit `FeedbackKind` values, and the type system has no kind for these events.
 - **No automatic resumption:** nothing calls `start` except an explicit user action through `beginSession`. Reconnecting, charging, restoring a backup, switching profile and relaunching the app never start a session.
 
+## Multi-actuator devices
+
+Since 1.3.0 a device reports its independently addressable outputs as `ActuatorChannel`s, and every frame carries one step per channel. Per-channel caps (overall cap × the motor's share), per-channel transition smoothing and per-channel choreography are applied in `SessionRuntime.tick`; stops bypass all of it. See `BLUETOOTH.md` › Multi-actuator management.
+
 ## Profiles and shared safety
 
 Profiles are optional local records, not accounts. Each one has its own name, emblem, colour, preferences, minimal-view choice, stricter boundaries and learning events.
@@ -52,7 +56,7 @@ While a session runs, `SessionOutbox` writes an encrypted "active" marker every 
 ## Storage
 
 - **Database:** SQLite3MultipleCiphers (via `package:sqlite3` build hooks), encrypted with ChaCha20-Poly1305. The 256-bit random key lives in `flutter_secure_storage` (RSA-OAEP-wrapped in the Android Keystore). The file is in `noBackupFilesDir`.
-- **Schema:** versioned with `PRAGMA user_version`. Migrations are append-only, and each runs in a transaction with its version bump. v1 holds settings, sessions, feedback and devices; v2 adds profiles and moves existing data to the default profile. A newer schema is refused, never "repaired".
+- **Schema:** versioned with `PRAGMA user_version`. Migrations are append-only, and each runs in a transaction with its version bump. v1 holds settings, sessions, feedback and devices; v2 adds profiles and moves existing data to the default profile; v3 (1.3.0) adds two nullable columns, `sessions.channels_json` (per-motor traces) and `feedback_events.motor_count`, so every existing row keeps its meaning. A newer schema is refused, never "repaired".
 - **Bad data:** if the database cannot be decrypted, nothing is deleted. The user sees a recovery screen with *Try again* or a confirmed *Reset*, and Pineapples is still available there.
 - **Outbox:** finished sessions written natively (AES-GCM, Keystore key, `AtomicFile`) are committed to the database in one transaction and acknowledged only afterwards. Ingestion is idempotent.
 
@@ -66,6 +70,7 @@ While a session runs, `SessionOutbox` writes an encrypted "active" marker every 
 
 ## Rendering and battery
 
+- While no Velvet screen is visible, native state is published to the UI every 2 s instead of every 100 ms, and the diagnostics screen stops polling. This affects presentation only: the session tick, limit timer, battery cutoff, stop paths and command pipeline run on the core thread under the session wake lock regardless of visibility, and nothing in them reads published state.
 - There is one shared backdrop (`VelvetBackground`) under every route. Its smoke shader (4-octave value noise) updates at about 30 fps, only while the app is resumed, effects are enabled and motion isn't reduced.
 - Ornaments are SVG inside `RepaintBoundary`s. Hidden tabs use `TickerMode(false)`, and the session clock uses a Ticker throttled to whole seconds.
 - When idle there is no service, no scanning (scans stop after 20 seconds and when the screen is left), no timers and no polling. An idle Bluetooth link is dropped 2 minutes after the UI is hidden.

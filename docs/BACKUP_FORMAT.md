@@ -36,6 +36,12 @@ The envelope uses standard JCA primitives (`security/BackupCrypto.kt`); no custo
 
 Each section is present only when it was selected. Profiles are selected individually.
 
+Since 1.3.0 two optional keys may appear, and backups without them (from earlier versions) restore unchanged:
+- a session may have `"channels": [ { "label": "Motor 1", "peakPercent": 60, "averagePercent": 30, "samples": [ ... ] }, ... ]` (2 to 8 entries, each with exactly as many samples as the session);
+- a learning event may have `"motorCount": 2` (1 to 8).
+
+The format version stays 1. Older Velvet versions ignore both keys when restoring.
+
 ## Import rules
 
 1. The file is read through the Storage Access Framework, up to 16 MiB plus the header. No broad file access is requested.

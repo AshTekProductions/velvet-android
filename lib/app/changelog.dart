@@ -20,6 +20,26 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.3.0',
+    versionCode: 6,
+    changes: <String>[
+      'Two-motor devices (Edge, Dolce, Flexer) now drive each motor on its own, '
+          'with overlapping rises instead of one shared level. In Preferences › '
+          'Motors you can switch a motor off or give it a lower limit; neither '
+          'can ever go above your overall intensity limit.',
+      'Changes in intensity are smoothed. Choose Instant, Gentle, Smooth or '
+          'Flowing in Preferences › Transitions. Pineapples and safety stops are never '
+          'smoothed: all motors are told to stop at once.',
+      'Session history shows what each motor did, and learning takes into '
+          'account whether your feedback was given on a one- or two-motor device. '
+          '"Never again" always applies to every device.',
+      'Turning Bluetooth on from Velvet is more reliable: one prompt, and Velvet '
+          'waits until Android confirms Bluetooth is on before looking for devices.',
+      'No model has been tested on physical hardware yet. Your profiles, '
+          'preferences, history and settings are kept.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.2.1',
     versionCode: 5,
     changes: <String>[

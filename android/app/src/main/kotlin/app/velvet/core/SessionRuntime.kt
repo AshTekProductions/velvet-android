@@ -58,6 +58,10 @@ class SessionRuntime(
 
     private val recorder = ActivityRecorder()
 
+    /** One recorder per motor, only for devices with more than one. */
+    private var channelRecorders: List<ActivityRecorder> = emptyList()
+    private var channelLabels: List<String> = emptyList()
+
     private var tickTask: Cancellable? = null
     private var limitTask: Cancellable? = null
     private var breakTask: Cancellable? = null
@@ -132,6 +136,13 @@ class SessionRuntime(
         breakReminderCount = 0
         lastCheckpointElapsed = 0L
         recorder.reset()
+        channelLabels = channels.map { it.label }
+        channelRecorders = if (channels.size > 1) {
+            if (channelRecorders.size == channels.size) channelRecorders.onEach { it.reset() }
+            else List(channels.size) { ActivityRecorder() }
+        } else {
+            emptyList()
+        }
         phase = SessionPhase.ACTIVE
 
         val id = sessionId!!
@@ -273,6 +284,7 @@ class SessionRuntime(
         // The archive records the strongest channel, the conservative summary.
         val percent = percents.max()
         recorder.record(elapsed, percent)
+        for (i in channelRecorders.indices) channelRecorders[i].record(elapsed, percents[i])
         if (percent != currentPercent || percents != channelPercents) {
             currentPercent = percent
             channelPercents = percents
@@ -343,6 +355,15 @@ class SessionRuntime(
             averagePercent = recorder.averagePercent(),
             samples = samples,
             sampleIntervalMs = interval,
+            channels = channelRecorders.mapIndexed { i, r ->
+                ChannelRecord(
+                    label = channelLabels[i],
+                    peakPercent = r.peakPercent,
+                    averagePercent = r.averagePercent(),
+                    // Same buckets and point count as [samples]: every recorder saw every tick.
+                    samples = r.downsample(MAX_GRAPH_POINTS).first,
+                )
+            },
         )
         val snapshot = snapshot()
         listener?.onSessionFinished(record, snapshot)

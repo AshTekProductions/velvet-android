@@ -144,7 +144,7 @@ class ProfileRepository {
   void addFeedback(int profileId, FeedbackEvent e, {String? sessionId}) {
     _db.execute(
       '''INSERT INTO feedback_events (profile_id, session_id, created_at, kind, style,
-           waveform, flow, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?);''',
+           waveform, flow, rating, motor_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);''',
       <Object?>[
         profileId,
         sessionId,
@@ -154,6 +154,7 @@ class ProfileRepository {
         e.waveform.name,
         e.flow.name,
         e.rating,
+        e.motorCount,
       ],
     );
     // Bounded: keep only the newest events per profile.
@@ -217,5 +218,6 @@ class ProfileRepository {
     flow: PatternFlow.values.byName(r['flow'] as String),
     createdAt: DateTime.fromMillisecondsSinceEpoch(r['created_at'] as int),
     rating: r['rating'] as int?,
+    motorCount: r['motor_count'] as int?,
   );
 }

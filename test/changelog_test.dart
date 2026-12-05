@@ -23,7 +23,7 @@ void main() {
     ).firstMatch(File('pubspec.yaml').readAsStringSync())!;
     expect(changelog.first.versionName, m.group(1));
     expect(changelog.first.versionCode, int.parse(m.group(2)!));
-    expect(changelog.first.versionName, '1.2.1');
+    expect(changelog.first.versionName, '1.3.0');
   });
 
   Future<AppServices> upgradedServices(FakeCoreBridge core) async {

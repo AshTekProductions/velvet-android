@@ -177,7 +177,21 @@ data class SessionRecord(
     val deviceModel: String?,
     val peakPercent: Int,
     val averagePercent: Int,
-    /** Commanded output, 0..100, one value per [sampleIntervalMs]. */
+    /** Commanded output, 0..100, one value per [sampleIntervalMs]. For several motors, the strongest. */
     val samples: List<Int>,
     val sampleIntervalMs: Long,
+    /**
+     * Per-motor recordings, in channel order, on the same time base as [samples].
+     * Empty for single-motor devices, whose one channel is [samples] itself.
+     */
+    val channels: List<ChannelRecord> = emptyList(),
+)
+
+/** What one motor was commanded to do during a session. Recorded data only. */
+data class ChannelRecord(
+    val label: String,
+    val peakPercent: Int,
+    val averagePercent: Int,
+    /** 0..100, one value per [SessionRecord.sampleIntervalMs]. */
+    val samples: List<Int>,
 )

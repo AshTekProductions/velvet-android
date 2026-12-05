@@ -406,4 +406,62 @@ class MultiActuatorSessionTest {
         assertFalse(finished.single().samples.isEmpty())
         assertEquals(listOf(0, 0), runtime.snapshot().channelPercents)
     }
+
+    // ---- Per-motor archive (1.3) ----
+
+    @Test fun `the archive keeps each Edge motor, aligned with the overall graph`() {
+        connect(edge)
+        start(limits = limits(shares = listOf(1.0, 0.5)), transition = TransitionStyle.INSTANT)
+        scheduler.advanceBy(5 * 60_000)
+        runtime.stop(StopReason.EMERGENCY_STOP)
+        scheduler.advanceBy(1_000)
+        val record = finished.single()
+        assertEquals(listOf("Motor 1", "Motor 2"), record.channels.map { it.label })
+        record.channels.forEach { assertEquals(record.samples.size, it.samples.size) }
+        // Motor 2 is limited to half the overall cap; motor 1 is not.
+        assertTrue(record.channels[1].peakPercent <= 50)
+        assertTrue(record.channels[0].peakPercent > record.channels[1].peakPercent)
+        // The overall graph is the strongest motor: never below either motor.
+        record.samples.indices.forEach { i ->
+            assertTrue(record.samples[i] >= record.channels[0].samples[i])
+            assertTrue(record.samples[i] >= record.channels[1].samples[i])
+        }
+        assertEquals(record.peakPercent, record.channels.maxOf { it.peakPercent })
+    }
+
+    @Test fun `single-motor records carry no per-motor traces`() {
+        connect(lush)
+        start()
+        scheduler.advanceBy(60_000)
+        runtime.stop(StopReason.EMERGENCY_STOP)
+        scheduler.advanceBy(1_000)
+        assertTrue(finished.single().channels.isEmpty())
+        assertFalse(finished.single().samples.isEmpty())
+    }
+
+    @Test fun `Flexer motors get their own levels, never a mirrored copy`() {
+        connect(flexer)
+        start(limits = limits(shares = listOf(1.0, 0.5)), transition = TransitionStyle.INSTANT)
+        scheduler.advanceBy(2 * 60_000)
+        val packets = device.received.map { it.second }.filter { it.startsWith("Mply:") && it != "Mply:0:0:0;" }
+        assertTrue(packets.isNotEmpty())
+        assertTrue(
+            "some packet sets the two vibrators differently: $packets",
+            packets.any { p -> p.removeSuffix(";").split(':').let { it[1] != it[2] } },
+        )
+    }
+
+    @Test fun `Pineapples drops a queued battery read and sends only stops`() {
+        connect(edge)
+        device.ackLatencyMs = 200
+        start(spec(target = 1.0), transition = TransitionStyle.INSTANT)
+        scheduler.advanceBy(10_005) // an output write is in flight
+        device.requestBattery() // queued behind it
+        val before = device.received.size
+        runtime.stop(StopReason.EMERGENCY_STOP)
+        scheduler.advanceBy(5_000)
+        val after = device.received.drop(before).map { it.second }
+        assertTrue("no query or output after Pineapples: $after", after.all { it.endsWith(":0;") })
+        assertEquals(listOf(0, 0), device.levels())
+    }
 }

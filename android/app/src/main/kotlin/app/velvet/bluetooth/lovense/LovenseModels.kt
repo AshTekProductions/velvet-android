@@ -18,7 +18,7 @@ enum class OutputScheme {
 
     /**
      * Flexer firmware 3+: one packet "Mply:internal:external:finger;" (LovenseMultiActuator).
-     * Velvet sends both vibrators at the same level and finger motion always 0.
+     * Both vibrators get their own level in the same packet; finger motion is always 0.
      */
     FLEXER_MPLY,
 }
@@ -105,7 +105,7 @@ object LovenseModels {
         LovenseModel(
             "EI", "Lovense Flexer", scheme = OutputScheme.FLEXER_MPLY,
             status = CompatibilityStatus.PROTOCOL_IMPLEMENTED, vibrationMotors = 2, minFirmware = 3,
-            notes = "Two vibration motors, set together in one Mply packet. Finger motion is never started. Requires firmware 3 or later. $EVIDENCE",
+            notes = "Two vibration motors, each with its own level, sent together in one Mply packet. Finger motion is never started. Requires firmware 3 or later. $EVIDENCE",
         ),
         single("L", "Lovense Ambi", notes = "One vibration motor."),
         single("W", "Lovense Domi", notes = "One vibration motor."),

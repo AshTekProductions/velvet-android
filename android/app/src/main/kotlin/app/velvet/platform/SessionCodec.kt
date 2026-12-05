@@ -99,6 +99,22 @@ object SessionCodec {
         put("averagePercent", r.averagePercent)
         put("samples", JSONArray(r.samples))
         put("sampleIntervalMs", r.sampleIntervalMs)
+        // Optional and additive: single-motor records and older readers are unchanged.
+        if (r.channels.isNotEmpty()) {
+            put(
+                "channels",
+                JSONArray(
+                    r.channels.map { c ->
+                        JSONObject().apply {
+                            put("label", c.label)
+                            put("peakPercent", c.peakPercent)
+                            put("averagePercent", c.averagePercent)
+                            put("samples", JSONArray(c.samples))
+                        }
+                    },
+                ),
+            )
+        }
     }.toString()
 
     /** Marker written while a session is active, so a killed process can be reported honestly. */
