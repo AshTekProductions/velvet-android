@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:velvet/app/app_services.dart';
+import 'package:velvet/bluetooth/device_catalogue.dart';
 import 'package:velvet/engine/core_state.dart';
 import 'package:velvet/engine/pattern_spec.dart';
 import 'package:velvet/safety/safety_limits.dart';
@@ -81,6 +82,8 @@ class FakeCoreBridge implements CoreBridge {
   @override
   Future<void> stopForWellbeing() async => calls.add('stopForWellbeing');
 
+  void emitScan(ScanUpdate update) => _scan.add(update);
+
   @override
   Future<String?> startScan() async {
     calls.add('startScan');
@@ -111,6 +114,11 @@ class FakeCoreBridge implements CoreBridge {
     acknowledged.addAll(ids);
     outbox.removeWhere((OutboxRecord r) => ids.contains(r.id));
   }
+
+  List<CatalogueEntry> catalogue = sampleCatalogue;
+
+  @override
+  Future<List<CatalogueEntry>> deviceCatalogue() async => catalogue;
 
   @override
   Future<bool> consumeInterruptedFlag() async {
@@ -454,3 +462,53 @@ const ReleaseInfo sampleRelease = ReleaseInfo(
   notes: 'Fixes and improvements.',
   publishedAt: '2026-12-05',
 );
+
+/// A representative slice of the native registry for UI tests.
+const List<CatalogueEntry> sampleCatalogue = <CatalogueEntry>[
+  CatalogueEntry(
+    identifier: 'P',
+    name: 'Lovense Edge',
+    alsoCovers: <String>['Edge 2'],
+    status: CompatibilityStatus.protocolImplemented,
+    vibrationMotors: 2,
+    minFirmware: null,
+    notes: 'Two vibration motors, driven together at the same level. Edge 2 is believed to report the same identifier; not yet verified.',
+  ),
+  CatalogueEntry(
+    identifier: 'S',
+    name: 'Lovense Lush',
+    alsoCovers: <String>['Lush 2', 'Lush 3', 'Lush 4'],
+    status: CompatibilityStatus.protocolImplemented,
+    vibrationMotors: 1,
+    minFirmware: null,
+    notes: 'One vibration motor.',
+  ),
+  CatalogueEntry(
+    identifier: 'EI',
+    name: 'Lovense Flexer',
+    alsoCovers: <String>[],
+    status: CompatibilityStatus.protocolImplemented,
+    vibrationMotors: 2,
+    minFirmware: 3,
+    notes:
+        'Two vibration motors, driven together. Requires firmware 3 or later.',
+  ),
+  CatalogueEntry(
+    identifier: null,
+    name: 'Lovense Glint',
+    alsoCovers: <String>[],
+    status: CompatibilityStatus.underInvestigation,
+    vibrationMotors: 0,
+    minFirmware: null,
+    notes: 'No published identifier or protocol record was found.',
+  ),
+  CatalogueEntry(
+    identifier: 'H',
+    name: 'Lovense Solace',
+    alsoCovers: <String>[],
+    status: CompatibilityStatus.unsupported,
+    vibrationMotors: 0,
+    minFirmware: null,
+    notes: "Motorised stroking hardware is outside Velvet's safety scope.",
+  ),
+];

@@ -69,6 +69,7 @@ object SessionCodec {
                 "acknowledgesCommands" to it.acknowledgesCommands,
                 "verifiedDeviceSideTimeout" to it.verifiedDeviceSideTimeout,
                 "safetyValidated" to it.safetyValidated,
+                "vibrationMotors" to it.vibrationMotors,
             )
         },
     )

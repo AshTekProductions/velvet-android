@@ -20,6 +20,21 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.2.0',
+    versionCode: 4,
+    changes: <String>[
+      'More Lovense models can be connected: Edge and Edge 2, Dolce, Lush Anal, '
+          'Ridge (vibration only) and Flexer (firmware 3 or later).',
+      'Two-motor models are driven together. A stop is only reported as confirmed '
+          'when every motor confirms it.',
+      'Settings › About › Supported devices lists every known model with an honest '
+          'status. None has been tested on physical hardware yet, so please be ready '
+          'to switch your device off by hand.',
+      'If a device can’t be used, the reason now appears next to that device when '
+          'pairing, and Velvet confirms nothing was sent to it.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.1.1',
     versionCode: 3,
     changes: <String>[

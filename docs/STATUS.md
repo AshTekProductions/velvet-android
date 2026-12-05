@@ -1,3 +1,19 @@
+# Implementation status, 2026-12-05 (v1.2.0+4, not published)
+
+## v1.2.0: expanded Lovense compatibility (see `BLUETOOTH.md`)
+- **Why Edge was refused in 1.1.1:** it identifies as `P` (two motors), and 1.1.1 allowed single-motor models only.
+- **Model registry:** `LovenseModels`, built from Buttplug.io commit 7f0c06e. Identification is by exact DeviceType identifier only, with firmware gating for Flexer.
+- **Command schemes:** single, dual (per motor) and Flexer `Mply`.
+- **Multi-part pipeline:** a stop is reported **acknowledged** only when every motor acknowledges; otherwise **command sent** or **unconfirmed**. Before identification nothing is ever sent.
+- **Newly controllable** (protocol implemented, physical testing outstanding): Edge (and Edge 2, believed same identifier), Dolce, Lush Anal, Ridge (vibration only), Flexer FW3+.
+- **Already supported:** Lush (Lush 2), Hush (Hush 2), Ferri.
+- **Under investigation:** Glint and Lush Mini (no identifier found), plus several unrequested models. Machines and pump models remain unsupported by design.
+- **Supported devices page:** rendered from the native registry with the four statuses. It says plainly that no model is hardware-validated.
+- **Pairing:** refusal reasons appear on the refused device's own row and always state that nothing was sent; unknown identifiers are shown.
+- **Data:** no schema change, so profiles, preferences, history and settings are untouched.
+- **Automated tests:** 131/131 Kotlin and 164/164 Dart, plus the opt-in tool. New tests cover registry matching (exact identifiers, firmware gating, unknown and ambiguous IDs, no-validation-claim guard), two-motor and Flexer stops (partial acknowledgement, link loss between motors, stale levels after a stop, nothing sent before identification), the Supported devices page and per-device pairing messages.
+- **Not verified:** everything on hardware. Edge 2, Hush 2 and Lush 2 identifiers are unconfirmed; Glint and Lush Mini identifiers are unknown.
+
 # Implementation status, 2026-12-05 (v1.1.1+3)
 
 ## v1.1.1: optional updater and landscape layouts
@@ -116,7 +132,7 @@ Until these are done, every device integration has `safetyValidated = false`, an
 |---|---|---|
 | Optional password for backups | Backups are always encrypted (minimum 8 characters) | The session history is sensitive, and one strong option is simpler and safer. |
 | Buttplug.io as a library | Its device config is reused as data; the protocol is implemented natively | See BLUETOOTH.md: a Rust, JNI and FFI stack is disproportionate for one protocol. |
-| Lovense support | Single-motor models only | Multi-motor and rotating commands aren't needed, and stopping them hasn't been verified. |
+| Lovense support | 1.0–1.1.1: single-motor only. 1.2.0: adds two-motor (Edge, Dolce), Ridge (vibration only) and Flexer FW3+ (finger motion held at 0) | Commands follow Buttplug's implementation; every motor must acknowledge for a stop to count as acknowledged. Rotation, pumps and motorised hardware are still never commanded. |
 | Session controls | Added −/+ intensity steps, which stay within the cap | The approved mockup had no direct intensity control. |
 | Mid-session limit changes | Shortening applies immediately; lengthening waits for the next session | Prevents extending a running session. |
 | Deleting an archive entry | Keeps its learning data and explains this; learning is reset separately | Spec asked only for an explanation, not a specific behaviour. |

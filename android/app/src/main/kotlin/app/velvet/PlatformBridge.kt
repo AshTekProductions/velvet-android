@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import app.velvet.bluetooth.lovense.LovenseModels
 import app.velvet.core.StartRequest
 import app.velvet.core.StartResult
 import app.velvet.core.StopReason
@@ -141,6 +142,19 @@ class PlatformBridge(private val activity: MainActivity) {
         try {
             when (call.method) {
                 "getState" -> core.currentState { result.success(it) }
+                "deviceCatalogue" -> result.success(
+                    LovenseModels.ALL.map { m ->
+                        mapOf(
+                            "identifier" to m.identifier,
+                            "name" to m.name,
+                            "alsoCovers" to m.alsoCovers,
+                            "status" to m.status.name,
+                            "vibrationMotors" to m.vibrationMotors,
+                            "minFirmware" to m.minFirmware,
+                            "notes" to m.notes,
+                        )
+                    },
+                )
                 "startSession" -> startSession(call, result)
                 "updateSpec" -> {
                     core.updateSpec(SessionCodec.specFromMap(call.argument<Map<String, Any?>>("spec")!!))

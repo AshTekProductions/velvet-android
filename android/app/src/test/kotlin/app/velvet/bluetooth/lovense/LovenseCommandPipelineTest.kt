@@ -25,7 +25,7 @@ class LovenseCommandPipelineTest {
                 acceptWrites
             },
             { batteries += it },
-        )
+        ).apply { outputScheme = OutputScheme.SINGLE }
     }
 
     private fun completeWrite(success: Boolean = true) = pipeline.onWriteComplete(success)

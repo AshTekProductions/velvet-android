@@ -8,12 +8,14 @@ package app.velvet.bluetooth.lovense
  * crates/buttplug_server_device_config/device-config/protocols/lovense.yml.
  *
  * Commands are ASCII terminated by ';'. Velvet uses only:
- *  - "DeviceType;"  identify model, reply e.g. "S:11:0082059AD3BD;"
- *  - "Battery;"     reply e.g. "85;" (or "s85;" while running)
- *  - "Vibrate:N;"   N in 0..20, reply "OK;"
+ *  - "DeviceType;"           identify model, reply e.g. "S:11:0082059AD3BD;"
+ *  - "Battery;"              reply e.g. "85;" (or "s85;" while running)
+ *  - "Vibrate:N;"            single-motor models, N in 0..20, reply "OK;"
+ *  - "Vibrate1:N;" / "Vibrate2:N;"  two-motor models, one command per motor
+ *  - "Mply:N:N:0;"           Flexer firmware 3+ (vibrators, finger motion always 0)
  *
- * Only single-vibrator models are enabled. Multi-motor, rotating, pump and
- * machine models are deliberately unsupported until verified on hardware.
+ * Which models may be controlled, and with which scheme, is decided only by
+ * [LovenseModels] from the device's own DeviceType reply.
  */
 object LovenseProtocol {
     const val PROTOCOL_ID = "lovense"
@@ -21,7 +23,6 @@ object LovenseProtocol {
 
     val DEVICE_TYPE_QUERY: ByteArray = "DeviceType;".toByteArray(Charsets.US_ASCII)
     val BATTERY_QUERY: ByteArray = "Battery;".toByteArray(Charsets.US_ASCII)
-    val STOP_COMMAND: ByteArray = vibrate(0)
 
     /** Advertised-name prefixes used by Lovense devices. */
     val NAME_PREFIXES = listOf("LVS-", "LOVE-")
@@ -54,23 +55,21 @@ object LovenseProtocol {
         add(lovenseService("5030", "0011", "0023"))
     }
 
-    /** Supported single-vibrator models: DeviceType identifier -> display name. */
-    val SUPPORTED_MODELS: Map<String, String> = mapOf(
-        "L" to "Lovense Ambi",
-        "S" to "Lovense Lush",
-        "Z" to "Lovense Hush",
-        "W" to "Lovense Domi",
-        "O" to "Lovense Osci",
-        "V" to "Lovense Mission",
-        "CA" to "Lovense Mission 2",
-        "X" to "Lovense Ferri",
-        "R" to "Lovense Diamo",
-        "ED" to "Lovense Gush",
-        "EZ" to "Lovense Gush 2",
-        "T" to "Lovense Calor",
-        "Q" to "Lovense Tenera",
-        "SD" to "Lovense Vulse",
-    )
+    /**
+     * The writes that set every vibration motor of [scheme] to [step]. Each write is
+     * answered with "OK;". Stopping is the same list with step 0.
+     */
+    fun outputCommands(scheme: OutputScheme, step: Int): List<ByteArray> {
+        require(step in 0..MAX_VIBRATE_STEP) { "step out of range" }
+        fun ascii(s: String) = s.toByteArray(Charsets.US_ASCII)
+        return when (scheme) {
+            OutputScheme.SINGLE -> listOf(ascii("Vibrate:$step;"))
+            OutputScheme.DUAL -> listOf(ascii("Vibrate1:$step;"), ascii("Vibrate2:$step;"))
+            OutputScheme.FLEXER_MPLY -> listOf(ascii("Mply:$step:$step:0;"))
+        }
+    }
+
+    fun stopCommands(scheme: OutputScheme): List<ByteArray> = outputCommands(scheme, 0)
 
     fun vibrate(step: Int): ByteArray {
         require(step in 0..MAX_VIBRATE_STEP) { "step out of range" }

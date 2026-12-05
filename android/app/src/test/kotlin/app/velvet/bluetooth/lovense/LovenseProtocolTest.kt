@@ -14,7 +14,7 @@ class LovenseProtocolTest {
         assertEquals("Vibrate:20;", String(LovenseProtocol.vibrate(20)))
         assertTrue(runCatching { LovenseProtocol.vibrate(21) }.isFailure)
         assertTrue(runCatching { LovenseProtocol.vibrate(-1) }.isFailure)
-        assertEquals("Vibrate:0;", String(LovenseProtocol.STOP_COMMAND))
+        assertEquals(listOf("Vibrate:0;"), LovenseProtocol.stopCommands(OutputScheme.SINGLE).map { String(it) })
     }
 
     @Test
@@ -50,16 +50,6 @@ class LovenseProtocolTest {
         val nordic = byService["6e400001-b5a3-f393-e0a9-e50e24dcca9e"]
         assertEquals("6e400003-b5a3-f393-e0a9-e50e24dcca9e", nordic!!.rx)
         assertEquals(LovenseProtocol.SERVICES.size, byService.size)
-    }
-
-    @Test
-    fun onlySingleVibratorModelsAreSupported() {
-        assertTrue("S" in LovenseProtocol.SUPPORTED_MODELS)
-        assertTrue("Z" in LovenseProtocol.SUPPORTED_MODELS)
-        // Multi-motor, rotating, pump and machine models must not be enabled.
-        listOf("P", "A", "C", "B", "J", "OC", "F", "FS", "BA", "H", "EI").forEach {
-            assertFalse("$it must not be supported", it in LovenseProtocol.SUPPORTED_MODELS)
-        }
     }
 
     @Test

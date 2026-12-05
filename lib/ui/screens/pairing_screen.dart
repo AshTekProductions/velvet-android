@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_scope.dart';
 import '../../app/app_services.dart';
+import '../../bluetooth/device_catalogue.dart';
 import '../../bluetooth/device_controller.dart';
 import '../../engine/core_state.dart';
 import '../../services/core_bridge.dart';
@@ -27,10 +28,12 @@ class PairingScreen extends StatefulWidget {
 class _PairingScreenState extends State<PairingScreen> {
   late final AppServices _services = AppScope.read(context);
   String? _connectingAddress;
+  List<CatalogueEntry> _catalogue = const <CatalogueEntry>[];
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadCatalogue());
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => unawaited(_services.devices.startDiscovery()),
     );
@@ -40,6 +43,32 @@ class _PairingScreenState extends State<PairingScreen> {
   void dispose() {
     unawaited(_services.devices.stopDiscovery());
     super.dispose();
+  }
+
+  Future<void> _loadCatalogue() async {
+    try {
+      final List<CatalogueEntry> c = await _services.core.deviceCatalogue();
+      if (mounted) setState(() => _catalogue = c);
+    } on Exception {
+      // Messages fall back to generic wording without the registry.
+    }
+  }
+
+  /// Why the identified device can't be used, or null. Always tied to that device.
+  String? _problemFor(DeviceState device) {
+    if (device.linkState != DeviceLinkState.unsupported) return null;
+    final CatalogueEntry? entry = _catalogue
+        .where(
+          (CatalogueEntry e) =>
+              e.identifier != null && e.identifier == device.modelCode,
+        )
+        .firstOrNull;
+    return unsupportedDeviceMessage(
+      errorCode: device.error,
+      modelName: device.modelName,
+      modelCode: device.modelCode,
+      entry: entry,
+    );
   }
 
   Future<void> _connect(DiscoveredDevice d) async {
@@ -62,6 +91,7 @@ class _PairingScreenState extends State<PairingScreen> {
         final DeviceController devices = _services.devices;
         final DeviceState device = _services.sessions.device;
         final bool scanning = devices.scan.status == ScanStatus.scanning;
+        final String? problem = _problemFor(device);
         return VelvetPage(
           title: "Let's Connect",
           subtitle: 'Find and pair your compatible device.',
@@ -84,12 +114,16 @@ class _PairingScreenState extends State<PairingScreen> {
             ),
             const SizedBox(height: 14),
             if (devices.issue != null) _IssuePanel(issue: devices.issue!),
-            if (device.linkState == DeviceLinkState.unsupported)
-              const NoticePanel(
-                title: 'This device is not supported',
-                body:
-                    'Velvet only controls models whose protocol has been verified. '
-                    'No commands were sent to this device. See Settings › About › Supported devices.',
+            // Shown here only if the refused device is no longer in the list;
+            // otherwise the explanation sits on that device's own row.
+            if (problem != null &&
+                !devices.scan.devices.any(
+                  (DiscoveredDevice d) => d.address == device.address,
+                ))
+              NoticePanel(
+                title:
+                    "${device.modelName ?? device.advertisedName ?? 'This device'} can't be used",
+                body: problem,
                 tone: NoticeTone.warning,
               ),
             if (device.isReady) ...<Widget>[
@@ -115,6 +149,8 @@ class _PairingScreenState extends State<PairingScreen> {
                       d.address == _connectingAddress ||
                       d.address == device.address,
                   onTap: _connectingAddress == null ? () => _connect(d) : null,
+                  problem: d.address == device.address ? problem : null,
+                  problemTitle: device.modelName,
                 ),
               ),
             const SizedBox(height: 10),
@@ -213,11 +249,17 @@ class _DeviceRow extends StatelessWidget {
     required this.device,
     required this.selected,
     required this.onTap,
+    this.problem,
+    this.problemTitle,
   });
 
   final DiscoveredDevice device;
   final bool selected;
   final VoidCallback? onTap;
+
+  /// Why this specific device was refused (unsupported or unidentified).
+  final String? problem;
+  final String? problemTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -230,9 +272,12 @@ class _DeviceRow extends StatelessWidget {
         ? 2
         : 1;
     final String name = device.name ?? 'Unnamed device';
-    return Semantics(
+    final String? problem = this.problem;
+    final Widget row = Semantics(
       button: true,
-      label: '$name, signal $bars of 4. Connect',
+      label: problem == null
+          ? '$name, signal $bars of 4. Connect'
+          : '$name. ${problemTitle ?? 'Not supported'}. $problem',
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -267,6 +312,38 @@ class _DeviceRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (problem == null) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        row,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
+          child: ExcludeSemantics(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const VelvetIcon(
+                  VelvetIcons.warning,
+                  size: 18,
+                  color: VelvetColors.warning,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    problem,
+                    key: ValueKey<String>('device-problem-${device.address}'),
+                    style: style.text.caption.copyWith(
+                      color: VelvetColors.silver,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

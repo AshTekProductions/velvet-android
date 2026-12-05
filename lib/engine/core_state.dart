@@ -56,6 +56,7 @@ class DeviceCapabilities {
     required this.acknowledgesCommands,
     required this.verifiedDeviceSideTimeout,
     required this.safetyValidated,
+    this.vibrationMotors = 1,
   });
 
   final int maxIntensityStep;
@@ -64,12 +65,16 @@ class DeviceCapabilities {
   final bool verifiedDeviceSideTimeout;
   final bool safetyValidated;
 
+  /// Vibration motors Velvet drives, always together at one level.
+  final int vibrationMotors;
+
   static DeviceCapabilities fromWire(JsonMap m) => DeviceCapabilities(
     maxIntensityStep: m.readInt('maxIntensityStep', min: 1, max: 1000),
     reportsBattery: m.readBool('reportsBattery'),
     acknowledgesCommands: m.readBool('acknowledgesCommands'),
     verifiedDeviceSideTimeout: m.readBool('verifiedDeviceSideTimeout'),
     safetyValidated: m.readBool('safetyValidated'),
+    vibrationMotors: m.readOptionalInt('vibrationMotors', min: 1, max: 4) ?? 1,
   );
 }
 

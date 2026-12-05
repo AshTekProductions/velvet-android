@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../bluetooth/device_catalogue.dart';
 import '../core/json_read.dart';
 import '../engine/core_state.dart';
 import '../engine/pattern_spec.dart';
@@ -76,6 +77,9 @@ abstract interface class CoreBridge {
   Future<({List<OutboxRecord> records, int unreadable})> drainOutbox();
   Future<void> acknowledgeOutbox(List<String> ids);
   Future<bool> consumeInterruptedFlag();
+
+  /// Every Lovense model Velvet knows about, with its compatibility status.
+  Future<List<CatalogueEntry>> deviceCatalogue();
 
   /// Stops, releases the device and deletes native files. Returns the stop confirmation if a session was running.
   Future<StopConfirmation?> releaseForWipe();
@@ -197,6 +201,12 @@ class MethodChannelCoreBridge implements CoreBridge {
   @override
   Future<bool> consumeInterruptedFlag() async =>
       await _method.invokeMethod<bool>('consumeInterrupted') ?? false;
+
+  @override
+  Future<List<CatalogueEntry>> deviceCatalogue() async => asJsonList(
+    await _method.invokeMethod<Object?>('deviceCatalogue'),
+    'deviceCatalogue',
+  ).map(CatalogueEntry.fromWire).toList();
 
   @override
   Future<StopConfirmation?> releaseForWipe() async => optionalEnumFromWire(

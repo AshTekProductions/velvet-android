@@ -1,0 +1,7 @@
+Velvet 1.2.0
+
+- More Lovense models: Edge and Edge 2, Dolce, Lush Anal, Ridge (vibration only) and Flexer (firmware 3 or later) can now be connected. Two-motor models are driven together, and a stop is only reported as confirmed when every motor confirms it.
+- Settings > About > Supported devices now lists every known model with an honest status. No model has been tested on physical hardware yet, so all supported models say "physical testing outstanding".
+- If a device can't be used, the reason now appears next to that device when pairing, and Velvet confirms that nothing was sent to it.
+- Glint and Lush Mini are under investigation: Velvet shows the identifier they report so they can be researched, but never controls them.
+- Your profiles, preferences, history and settings are unchanged.

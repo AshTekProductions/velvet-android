@@ -1,0 +1,16 @@
+{
+  "format": "velvet-release-manifest",
+  "formatVersion": 1,
+  "packageName": "app.velvet",
+  "versionName": "1.2.0",
+  "versionCode": 4,
+  "minSdk": 30,
+  "apk": {
+    "name": "Velvet_v1.2.0.apk",
+    "size": 61840119,
+    "sha256": "6a8b965adc335c80d2e294b29b453ff479f2542e6a64ecb1e9d24fd93483c115"
+  },
+  "signingCertSha256": "1b1024ca779cde1ae87dddcf1b94f1aa44e43cca217333b4106f42c57396d460",
+  "releaseNotes": "Velvet 1.2.0\n\n- More Lovense models: Edge and Edge 2, Dolce, Lush Anal, Ridge (vibration only) and Flexer (firmware 3 or later) can now be connected. Two-motor models are driven together, and a stop is only reported as confirmed when every motor confirms it.\n- Settings > About > Supported devices now lists every known model with an honest status. No model has been tested on physical hardware yet, so all supported models say \"physical testing outstanding\".\n- If a device can't be used, the reason now appears next to that device when pairing, and Velvet confirms that nothing was sent to it.\n- Glint and Lush Mini are under investigation: Velvet shows the identifier they report so they can be researched, but never controls them.\n- Your profiles, preferences, history and settings are unchanged.",
+  "publishedAt": "2026-12-05"
+}

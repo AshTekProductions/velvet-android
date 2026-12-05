@@ -16,9 +16,15 @@ enum class LovenseQuery { DEVICE_TYPE, BATTERY }
  * Serialises Lovense commands over one characteristic (Android allows one
  * outstanding GATT operation) and correlates replies.
  *
+ * A level or a stop may need several writes (one per motor on two-motor
+ * models, see [OutputScheme]); each write is answered by its own "OK;".
+ *
  * Guarantees:
  *  - Stop has absolute priority. It drops queued output and queries, preempts
- *    an in-flight command as soon as the radio allows, and retries once.
+ *    an in-flight command as soon as the radio allows, and retries each part.
+ *  - A stop is reported ACKNOWLEDGED only if every part was acknowledged;
+ *    COMMAND_SENT if every part was written but not all acknowledged;
+ *    otherwise UNCONFIRMED. Never more than the evidence supports.
  *  - Output is coalesced: only the newest requested level is ever sent.
  *  - Output is gated by a session token; stop revokes it, so a stale level can
  *    never be written after a stop.
@@ -37,22 +43,40 @@ class LovenseCommandPipeline(
         val kind: Kind,
         val query: LovenseQuery?,
         val step: Int,
+        val part: Int = 0,
+        val parts: Int = 1,
         var writeDone: Boolean = false,
         var timeout: Cancellable? = null,
-    )
+    ) {
+        val isLastPart: Boolean get() = part == parts - 1
+    }
 
     private class PendingQuery(val query: LovenseQuery, val callback: (String?) -> Unit)
+
+    /**
+     * Command scheme of the identified model. Set once after identification;
+     * before that, only identification and battery queries are ever sent.
+     */
+    var outputScheme: OutputScheme? = null
 
     private var acceptedToken = NO_TOKEN
     private var pendingLevel: Int? = null
     private var sentLevel: Int? = null
+
+    /** Level whose parts are currently being written, and the next part to write. */
+    private var sequenceStep: Int? = null
+    private var sequencePart = 0
+
     private val queries = ArrayDeque<PendingQuery>()
     private var activeQuery: PendingQuery? = null
     private var inFlight: InFlight? = null
     private val stopCallbacks = mutableListOf<(StopConfirmation) -> Unit>()
     private var stopRequested = false
-    private var stopAttempts = 0
-    private var stopWasWritten = false
+    private var stopCommands: List<ByteArray> = emptyList()
+    private var stopPart = 0
+    private var stopPartAttempts = 0
+    private var stopWritten = BooleanArray(0)
+    private var stopAcked = BooleanArray(0)
     private val rxBuffer = StringBuilder()
     private var discardingLine = false
     private var closed = false
@@ -64,6 +88,7 @@ class LovenseCommandPipeline(
     var rejectedStaleCommands: Int = 0
         private set
 
+    /** The level every motor was last set to, or null if unknown or mixed. */
     val lastSentLevel: Int? get() = sentLevel
 
     fun beginSession(token: Long) {
@@ -73,7 +98,7 @@ class LovenseCommandPipeline(
     }
 
     fun setLevel(token: Long, step: Int) {
-        if (closed || stopRequested || token == NO_TOKEN || token != acceptedToken) {
+        if (closed || stopRequested || token == NO_TOKEN || token != acceptedToken || outputScheme == null) {
             rejectedStaleCommands++
             return
         }
@@ -93,15 +118,21 @@ class LovenseCommandPipeline(
     fun stop(onComplete: (StopConfirmation) -> Unit) {
         acceptedToken = NO_TOKEN
         pendingLevel = null
-        if (closed) {
+        sequenceStep = null
+        val scheme = outputScheme
+        if (closed || scheme == null) {
+            // Never send speculative commands to an unidentified device.
             onComplete(StopConfirmation.UNCONFIRMED)
             return
         }
         stopCallbacks += onComplete
         if (stopRequested) return
         stopRequested = true
-        stopAttempts = 0
-        stopWasWritten = false
+        stopCommands = LovenseProtocol.stopCommands(scheme)
+        stopPart = 0
+        stopPartAttempts = 0
+        stopWritten = BooleanArray(stopCommands.size)
+        stopAcked = BooleanArray(stopCommands.size)
         failQueries()
         val current = inFlight
         if (current != null && current.kind != Kind.STOP && current.writeDone) {
@@ -119,15 +150,22 @@ class LovenseCommandPipeline(
         if (!success) {
             inFlight = null
             when (current.kind) {
-                Kind.STOP -> retryOrFinishStop()
+                Kind.STOP -> retryOrAdvanceStop()
                 Kind.QUERY -> completeActiveQuery(null)
-                Kind.LEVEL -> sentLevel = null
+                Kind.LEVEL -> {
+                    // State of the motors is now unknown; the next request resends everything.
+                    sentLevel = null
+                    sequenceStep = null
+                }
             }
             pump()
             return
         }
-        if (current.kind == Kind.LEVEL) sentLevel = current.step
-        if (current.kind == Kind.STOP) stopWasWritten = true
+        when (current.kind) {
+            Kind.LEVEL -> sentLevel = if (current.isLastPart) current.step else null
+            Kind.STOP -> stopWritten[current.part] = true
+            Kind.QUERY -> Unit
+        }
         if (stopRequested && current.kind != Kind.STOP) {
             abandonInFlight()
             pump()
@@ -162,19 +200,18 @@ class LovenseCommandPipeline(
         closed = true
         acceptedToken = NO_TOKEN
         pendingLevel = null
+        sequenceStep = null
         inFlight?.timeout?.cancel()
         inFlight = null
         failQueries()
         completeActiveQuery(null)
-        if (stopRequested) {
-            finishStop(if (stopWasWritten) StopConfirmation.COMMAND_SENT else StopConfirmation.UNCONFIRMED)
-        }
+        if (stopRequested) finishStop(stopResult())
     }
 
     private fun onLine(line: String) {
         val current = inFlight
         if (LovenseProtocol.isOk(line) && unansweredOk > 0 && current?.kind != Kind.LEVEL) {
-            // A late reply to an earlier command. Never let it count as the stop
+            // A late reply to an earlier command. Never let it count as a stop
             // acknowledgement: being conservative here only ever under-reports.
             unansweredOk--
             return
@@ -183,9 +220,12 @@ class LovenseCommandPipeline(
             current.timeout?.cancel()
             inFlight = null
             when (current.kind) {
-                Kind.STOP -> finishStop(StopConfirmation.ACKNOWLEDGED)
+                Kind.STOP -> {
+                    stopAcked[current.part] = true
+                    advanceStop()
+                }
                 Kind.QUERY -> completeActiveQuery(line)
-                Kind.LEVEL -> Unit
+                Kind.LEVEL -> levelPartDone(current)
             }
             pump()
             return
@@ -208,12 +248,27 @@ class LovenseCommandPipeline(
         when (current.kind) {
             Kind.STOP -> {
                 if (current.writeDone) noteUnansweredOk()
-                retryOrFinishStop()
+                retryOrAdvanceStop()
             }
             Kind.QUERY -> completeActiveQuery(null)
-            Kind.LEVEL -> if (current.writeDone) noteUnansweredOk() else sentLevel = null
+            Kind.LEVEL -> if (current.writeDone) {
+                noteUnansweredOk()
+                levelPartDone(current)
+            } else {
+                sentLevel = null
+                sequenceStep = null
+            }
         }
         pump()
+    }
+
+    private fun levelPartDone(current: InFlight) {
+        if (sequenceStep != current.step) return
+        if (current.isLastPart) {
+            sequenceStep = null
+        } else {
+            sequencePart = current.part + 1
+        }
     }
 
     private fun noteUnansweredOk() {
@@ -223,16 +278,26 @@ class LovenseCommandPipeline(
     private fun pump() {
         if (closed || inFlight != null) return
         if (stopRequested) {
-            if (stopCallbacks.isNotEmpty()) send(InFlight(Kind.STOP, null, 0), LovenseProtocol.STOP_COMMAND)
+            if (stopCallbacks.isNotEmpty() && stopPart < stopCommands.size) {
+                send(InFlight(Kind.STOP, null, 0, stopPart, stopCommands.size), stopCommands[stopPart])
+            }
             return
         }
-        val level = pendingLevel
-        if (level != null) {
+        val scheme = outputScheme
+        val requested = pendingLevel
+        if (requested != null && scheme != null) {
             pendingLevel = null
-            if (level != sentLevel) {
-                send(InFlight(Kind.LEVEL, null, level), LovenseProtocol.vibrate(level))
-                return
+            if (requested != sequenceStep && !(sequenceStep == null && requested == sentLevel)) {
+                // A newer level replaces any half-written one, starting from the first motor.
+                sequenceStep = requested
+                sequencePart = 0
             }
+        }
+        val step = sequenceStep
+        if (step != null && scheme != null) {
+            val commands = LovenseProtocol.outputCommands(scheme, step)
+            send(InFlight(Kind.LEVEL, null, step, sequencePart, commands.size), commands[sequencePart])
+            return
         }
         val next = queries.removeFirstOrNull() ?: return
         activeQuery = next
@@ -244,7 +309,7 @@ class LovenseCommandPipeline(
     }
 
     private fun send(command: InFlight, bytes: ByteArray) {
-        if (command.kind == Kind.STOP) stopAttempts++
+        if (command.kind == Kind.STOP) stopPartAttempts++
         inFlight = command
         val started = try {
             transport.write(bytes)
@@ -262,12 +327,25 @@ class LovenseCommandPipeline(
         }
     }
 
-    private fun retryOrFinishStop() {
-        if (stopAttempts < MAX_STOP_ATTEMPTS) {
+    /** The current stop part failed or went unanswered: retry it, or move on. */
+    private fun retryOrAdvanceStop() {
+        if (stopPartAttempts < MAX_STOP_ATTEMPTS) {
             pump()
         } else {
-            finishStop(if (stopWasWritten) StopConfirmation.COMMAND_SENT else StopConfirmation.UNCONFIRMED)
+            advanceStop()
         }
+    }
+
+    private fun advanceStop() {
+        stopPart++
+        stopPartAttempts = 0
+        if (stopPart >= stopCommands.size) finishStop(stopResult()) else pump()
+    }
+
+    private fun stopResult(): StopConfirmation = when {
+        stopAcked.isNotEmpty() && stopAcked.all { it } -> StopConfirmation.ACKNOWLEDGED
+        stopWritten.isNotEmpty() && stopWritten.all { it } -> StopConfirmation.COMMAND_SENT
+        else -> StopConfirmation.UNCONFIRMED
     }
 
     private fun finishStop(result: StopConfirmation) {
@@ -309,6 +387,8 @@ class LovenseCommandPipeline(
     companion object {
         const val NO_TOKEN = 0L
         const val MAX_QUEUED_QUERIES = 4
+
+        /** Attempts per stop part (each motor's stop is retried independently). */
         const val MAX_STOP_ATTEMPTS = 2
         const val WRITE_TIMEOUT_MS = 1_000L
         const val LEVEL_REPLY_TIMEOUT_MS = 250L

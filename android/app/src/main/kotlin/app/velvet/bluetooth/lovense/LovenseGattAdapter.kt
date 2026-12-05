@@ -27,7 +27,7 @@ import java.util.UUID
  * confined to one thread.
  *
  * No output command is sent until the device has answered "DeviceType;" with
- * a model in [LovenseProtocol.SUPPORTED_MODELS].
+ * a controllable model in [LovenseModels].
  */
 @SuppressLint("MissingPermission") // Every entry point checks BluetoothPermissions.canConnect first.
 class LovenseGattAdapter(
@@ -221,25 +221,36 @@ class LovenseGattAdapter(
     }
 
     private fun onIdentified(type: LovenseProtocol.DeviceType) {
-        val modelName = LovenseProtocol.SUPPORTED_MODELS[type.identifier]
-        descriptor = descriptor.copy(modelCode = type.identifier, modelName = modelName)
-        if (modelName == null) {
-            markUnsupported("MODEL_NOT_SUPPORTED")
-            return
+        when (val match = LovenseModels.match(type)) {
+            is ModelMatch.Unknown -> {
+                // Unknown hardware is never commanded. Report what it said so it can be researched.
+                descriptor = descriptor.copy(modelCode = type.identifier, modelName = null)
+                markUnsupported("MODEL_UNKNOWN")
+            }
+            is ModelMatch.NotControlled -> {
+                descriptor = descriptor.copy(modelCode = type.identifier, modelName = match.model.name)
+                val firmwareTooOld = match.model.minFirmware != null && match.model.controllable
+                markUnsupported(if (firmwareTooOld) "MODEL_FIRMWARE_UNSUPPORTED" else "MODEL_NOT_SUPPORTED")
+            }
+            is ModelMatch.Supported -> {
+                val model = match.model
+                descriptor = descriptor.copy(modelCode = type.identifier, modelName = model.name)
+                pipeline?.outputScheme = model.scheme
+                connectTimeout?.cancel()
+                connectTimeout = null
+                capabilities = DeviceCapabilities(
+                    maxIntensityStep = LovenseProtocol.MAX_VIBRATE_STEP,
+                    reportsBattery = true,
+                    acknowledgesCommands = true,
+                    verifiedDeviceSideTimeout = false,
+                    safetyValidated = model.status == CompatibilityStatus.HARDWARE_VALIDATED,
+                    vibrationMotors = model.vibrationMotors,
+                )
+                setState(DeviceLinkState.READY)
+                requestBattery()
+            }
         }
-        connectTimeout?.cancel()
-        connectTimeout = null
-        capabilities = DeviceCapabilities(
-            maxIntensityStep = LovenseProtocol.MAX_VIBRATE_STEP,
-            reportsBattery = true,
-            acknowledgesCommands = true,
-            verifiedDeviceSideTimeout = false,
-            safetyValidated = false,
-        )
-        setState(DeviceLinkState.READY)
-        requestBattery()
     }
-
     private fun writeTx(bytes: ByteArray): Boolean {
         val g = gatt ?: return false
         val characteristic = tx ?: return false

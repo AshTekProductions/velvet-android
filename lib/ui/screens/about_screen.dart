@@ -4,28 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/app_scope.dart';
 import '../../app/app_services.dart';
 import '../components/panels.dart';
+import '../components/velvet_icon.dart';
 import '../components/velvet_page.dart';
 import '../theme/velvet_theme.dart';
+import 'supported_devices_screen.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
-
-  static const List<String> supportedModels = <String>[
-    'Lovense Lush',
-    'Lovense Hush',
-    'Lovense Ambi',
-    'Lovense Domi',
-    'Lovense Osci',
-    'Lovense Mission',
-    'Lovense Mission 2',
-    'Lovense Ferri',
-    'Lovense Diamo',
-    'Lovense Gush',
-    'Lovense Gush 2',
-    'Lovense Calor',
-    'Lovense Tenera',
-    'Lovense Vulse',
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -55,11 +40,11 @@ class AboutScreen extends StatelessWidget {
           tone: NoticeTone.safety,
         ),
         const SectionHeader('Supported devices'),
-        Text(
-          'Only these single-motor models, identified by the device itself before any command is sent:\n'
-          '${supportedModels.join(', ')}.\n\n'
-          'Multi-motor, rotating, air-pump and motorised machine models are not supported.',
-          style: style.text.body,
+        SettingsRow(
+          icon: VelvetIcons.device,
+          title: 'Supported devices',
+          description: 'Each Lovense model and its honest compatibility status',
+          onTap: () => open(const SupportedDevicesScreen()),
         ),
         const SectionHeader('Known limitations'),
         Text(

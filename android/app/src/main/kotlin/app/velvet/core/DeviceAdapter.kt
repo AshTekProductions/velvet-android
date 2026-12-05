@@ -29,6 +29,8 @@ data class DeviceCapabilities(
     val verifiedDeviceSideTimeout: Boolean,
     /** True only after physical failure-behaviour testing. Never set from protocol docs alone. */
     val safetyValidated: Boolean,
+    /** Vibration motors Velvet drives (together, at one level). */
+    val vibrationMotors: Int = 1,
 )
 
 data class DeviceDescriptor(
