@@ -491,6 +491,19 @@ class _FullDetails extends StatelessWidget {
             ),
           ],
         ),
+        if (s.channelPercents.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              key: const ValueKey<String>('channel-readout'),
+              <String>[
+                for (int i = 0; i < s.channelPercents.length; i++)
+                  '${_channelLabel(device, i)} ${s.channelPercents[i]}%',
+              ].join(' · '),
+              textAlign: TextAlign.center,
+              style: style.text.caption,
+            ),
+          ),
         const SizedBox(height: 12),
         Row(
           children: <Widget>[
@@ -640,4 +653,10 @@ class _InfoLine extends StatelessWidget {
       ),
     );
   }
+}
+
+String _channelLabel(DeviceState device, int index) {
+  final List<ActuatorChannelInfo> channels =
+      device.capabilities?.channels ?? const <ActuatorChannelInfo>[];
+  return index < channels.length ? channels[index].label : 'Motor ${index + 1}';
 }

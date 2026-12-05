@@ -28,7 +28,11 @@ object SafetyController {
         limits.sessionLimitMs in MIN_SESSION_LIMIT_MS..ABSOLUTE_MAX_SESSION_MS &&
             limits.intensityCap in 0.0..1.0 &&
             (limits.dailyRemainingMs == null || limits.dailyRemainingMs >= 0) &&
-            (limits.breakReminderIntervalMs == null || limits.breakReminderIntervalMs >= MIN_BREAK_REMINDER_MS)
+            (limits.breakReminderIntervalMs == null || limits.breakReminderIntervalMs >= MIN_BREAK_REMINDER_MS) &&
+            validShares(limits.channelShares)
+
+    private fun validShares(shares: List<Double>?): Boolean =
+        shares == null || (shares.size <= MAX_ACTUATOR_CHANNELS && shares.all { !it.isNaN() && it in 0.0..1.0 })
 
     fun isPhoneBatteryTooLow(percent: Int): Boolean = percent <= LOW_BATTERY_PERCENT
 
@@ -75,7 +79,38 @@ object SafetyController {
             sessionLimitMs = min(current.sessionLimitMs, requested.sessionLimitMs),
             intensityCap = requested.intensityCap,
             breakReminderIntervalMs = requested.breakReminderIntervalMs,
+            channelShares = requested.channelShares,
         )
+    }
+
+    /**
+     * The cap (0..1) for each channel: the overall cap times the channel's
+     * share. Channels of a kind the engine does not drive are always 0. Never
+     * above [SessionLimits.intensityCap] for any channel.
+     */
+    fun channelCaps(limits: SessionLimits, channels: List<ActuatorChannel>): DoubleArray {
+        val global = if (limits.intensityCap.isNaN()) 0.0 else limits.intensityCap.coerceIn(0.0, 1.0)
+        return DoubleArray(channels.size) { i ->
+            val channel = channels[i]
+            if (channel.kind != ActuatorKind.VIBRATION) return@DoubleArray 0.0
+            val share = limits.channelShares?.getOrNull(i) ?: 1.0
+            if (share.isNaN()) 0.0 else global * share.coerceIn(0.0, 1.0)
+        }
+    }
+
+    /** True when per-channel settings leave at least one driven channel switched on. */
+    fun anyChannelEnabled(limits: SessionLimits, channels: List<ActuatorChannel>): Boolean {
+        val shares = limits.channelShares ?: return true
+        return channels.any { it.kind == ActuatorKind.VIBRATION && (shares.getOrNull(it.index) ?: 1.0) > 0.0 }
+    }
+
+    /**
+     * Convert requested channel levels into device steps. Every channel passes
+     * through [clampLevel] with its own cap, which is never above the overall cap.
+     */
+    fun clampFrame(levels: DoubleArray, limits: SessionLimits, channels: List<ActuatorChannel>): List<Int> {
+        val caps = channelCaps(limits, channels)
+        return channels.map { c -> clampLevel(levels.getOrElse(c.index) { 0.0 }, caps[c.index], c.maxStep) }
     }
 
     /**

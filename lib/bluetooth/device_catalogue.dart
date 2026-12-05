@@ -36,6 +36,7 @@ class CatalogueEntry {
     required this.vibrationMotors,
     required this.minFirmware,
     required this.notes,
+    this.channels = const <CatalogueChannel>[],
   });
 
   final String? identifier;
@@ -45,6 +46,9 @@ class CatalogueEntry {
   final int vibrationMotors;
   final int? minFirmware;
   final String notes;
+
+  /// Independently controlled channels and their protocol addressing.
+  final List<CatalogueChannel> channels;
 
   static CatalogueEntry fromWire(Object? raw) {
     final JsonMap m = asJsonMap(raw, 'catalogueEntry');
@@ -62,7 +66,11 @@ class CatalogueEntry {
         'UNSUPPORTED' => CompatibilityStatus.unsupported,
         final String s => throw FormatException('Unknown status: $s'),
       },
-      vibrationMotors: m.readInt('vibrationMotors', min: 0, max: 4),
+      vibrationMotors: m.readInt('vibrationMotors', min: 0, max: 8),
+      channels: asJsonList(
+        m['channels'] ?? const <Object?>[],
+        'channels',
+      ).map(CatalogueChannel.fromWire).toList(growable: false),
       minFirmware: m.readOptionalInt('minFirmware', min: 0),
       notes: m.readString('notes', maxLength: 600),
     );
@@ -103,4 +111,28 @@ String unsupportedDeviceMessage({
 String _firstSentence(String text) {
   final int end = text.indexOf('. ');
   return end < 0 ? text : text.substring(0, end + 1);
+}
+
+/// One channel of a catalogue model: its neutral label, how the protocol
+/// addresses it, and its physical position once verified (else null).
+@immutable
+class CatalogueChannel {
+  const CatalogueChannel({
+    required this.label,
+    required this.address,
+    this.placement,
+  });
+
+  final String label;
+  final String address;
+  final String? placement;
+
+  static CatalogueChannel fromWire(Object? raw) {
+    final JsonMap m = asJsonMap(raw, 'channel');
+    return CatalogueChannel(
+      label: m.readString('label', maxLength: 32),
+      address: m.readString('address', maxLength: 32),
+      placement: m.readOptionalString('placement', maxLength: 32),
+    );
+  }
 }

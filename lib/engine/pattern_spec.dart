@@ -141,3 +141,23 @@ class PatternSpec {
   int get hashCode =>
       Object.hash(style, waveform, flow, mode, targetLevel, variationSeed);
 }
+
+/// How smoothly output moves between levels. Mirrors native `TransitionStyle`.
+/// Emergency stops never pass through it.
+enum TransitionStyle { instant, gentle, smooth, flowing }
+
+extension TransitionStyleText on TransitionStyle {
+  String get label => switch (this) {
+    TransitionStyle.instant => 'Instant',
+    TransitionStyle.gentle => 'Gentle',
+    TransitionStyle.smooth => 'Smooth',
+    TransitionStyle.flowing => 'Flowing',
+  };
+
+  String get detail => switch (this) {
+    TransitionStyle.instant => 'Changes land at once',
+    TransitionStyle.gentle => 'Quick, softened changes',
+    TransitionStyle.smooth => 'Even, gradual changes',
+    TransitionStyle.flowing => 'Slow, rolling changes',
+  };
+}

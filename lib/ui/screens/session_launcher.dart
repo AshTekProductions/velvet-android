@@ -73,4 +73,5 @@ String refusalText(StartRefusal reason) => switch (reason) {
   StartRefusal.invalidLimits =>
     'Your safety limits need attention in Settings.',
   StartRefusal.updateInProgress => 'A software update is in progress. Finish or cancel it in Settings › Software updates first.',
+  StartRefusal.noOutputEnabled => 'Every motor of this device is switched off in Preferences › Motors. Switch at least one on to start.',
 };

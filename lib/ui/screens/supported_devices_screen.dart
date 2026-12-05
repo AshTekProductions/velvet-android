@@ -111,7 +111,7 @@ class _ModelCard extends StatelessWidget {
     final List<String> facts = <String>[
       if (entry.vibrationMotors == 1) 'One vibration motor',
       if (entry.vibrationMotors > 1)
-        '${entry.vibrationMotors} vibration motors, driven together',
+        '${entry.vibrationMotors} independently controlled motors',
       if (entry.identifier != null) 'Reports “${entry.identifier}”',
       if (entry.identifier == null) 'Identifier not yet known',
       if (entry.minFirmware != null) 'Firmware ${entry.minFirmware}+',
@@ -149,6 +149,27 @@ class _ModelCard extends StatelessWidget {
             Text(facts.join(' · '), style: style.text.caption),
             const SizedBox(height: 4),
             Text(entry.notes, style: style.text.body),
+            if (entry.channels.length > 1) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                entry.channels
+                    .map(
+                      (CatalogueChannel c) =>
+                          '${c.label} → ${c.address}'
+                          '${c.placement == null ? '' : ' (${c.placement})'}',
+                    )
+                    .join(' · '),
+                style: style.text.caption,
+              ),
+              Text(
+                entry.channels.every(
+                      (CatalogueChannel c) => c.placement != null,
+                    )
+                    ? 'Motor positions verified on the device.'
+                    : 'Physical motor positions not yet verified.',
+                style: style.text.caption,
+              ),
+            ],
           ],
         ),
       ),

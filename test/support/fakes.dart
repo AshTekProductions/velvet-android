@@ -30,6 +30,16 @@ class FakeCoreBridge implements CoreBridge {
   final List<OutboxRecord> outbox = <OutboxRecord>[];
   final List<String> acknowledged = <String>[];
   StartOutcome nextStart = const StartAccepted('s-1');
+  TransitionStyle? lastTransition;
+  Map<String, Object?> diagnosticsReply = <String, Object?>{
+    'linkState': 'DISCONNECTED',
+    'sessionPhase': 'IDLE',
+    'updateInProgress': false,
+    'manualSwitchOffPending': false,
+    'lowBatteryCutoffPercent': 15,
+    'absoluteMaxSessionMs': 3600000,
+  };
+  int diagnosticsCalls = 0;
   StopConfirmation? releaseResult;
   bool interrupted = false;
 
@@ -59,8 +69,10 @@ class FakeCoreBridge implements CoreBridge {
     required String name,
     required PatternSpec spec,
     required SessionLimitsRequest limits,
+    TransitionStyle transition = TransitionStyle.smooth,
   }) async {
     calls.add('start');
+    lastTransition = transition;
     starts.add((name: name, spec: spec, limits: limits));
     return nextStart;
   }
@@ -119,6 +131,12 @@ class FakeCoreBridge implements CoreBridge {
 
   @override
   Future<List<CatalogueEntry>> deviceCatalogue() async => catalogue;
+
+  @override
+  Future<Map<String, Object?>> diagnostics() async {
+    diagnosticsCalls++;
+    return diagnosticsReply;
+  }
 
   @override
   Future<bool> consumeInterruptedFlag() async {
@@ -472,7 +490,11 @@ const List<CatalogueEntry> sampleCatalogue = <CatalogueEntry>[
     status: CompatibilityStatus.protocolImplemented,
     vibrationMotors: 2,
     minFirmware: null,
-    notes: 'Two vibration motors, driven together at the same level. Edge 2 is believed to report the same identifier; not yet verified.',
+    notes: 'Two independently addressed vibration motors (Vibrate1, Vibrate2); which motor sits where has not been physically verified. Edge 2 is believed to report the same identifier; not yet verified.',
+    channels: <CatalogueChannel>[
+      CatalogueChannel(label: 'Motor 1', address: 'Vibrate1'),
+      CatalogueChannel(label: 'Motor 2', address: 'Vibrate2'),
+    ],
   ),
   CatalogueEntry(
     identifier: 'S',

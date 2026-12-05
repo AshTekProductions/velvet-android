@@ -22,6 +22,7 @@ class SettingsRepository {
   static const String _wellbeingKey = 'wellbeing';
   static const String _activeProfileKey = 'activeProfile';
   static const String _changelogSeenKey = 'changelogSeen';
+  static const String _diagnosticsKey = 'developerDiagnostics';
 
   AppSettings readApp() =>
       _read(_appKey, AppSettings.fromJson) ?? AppSettings.defaults;
@@ -49,6 +50,13 @@ class SettingsRepository {
 
   void writeChangelogSeen(int versionCode) =>
       _write(_changelogSeenKey, <String, Object?>{'versionCode': versionCode});
+
+  /// Developer diagnostics switch. Off unless the person turned it on.
+  bool readDiagnosticsEnabled() =>
+      _read(_diagnosticsKey, (JsonMap m) => m.readBool('enabled')) ?? false;
+
+  void writeDiagnosticsEnabled(bool enabled) =>
+      _write(_diagnosticsKey, <String, Object?>{'enabled': enabled});
 
   int? readActiveProfileId() =>
       _read(_activeProfileKey, (JsonMap m) => m.readInt('id', min: 1));

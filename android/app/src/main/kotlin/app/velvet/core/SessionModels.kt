@@ -91,12 +91,20 @@ data class SessionLimits(
     val dailyRemainingMs: Long?,
     /** Interval for optional break reminders, or null when off. */
     val breakReminderIntervalMs: Long?,
+    /**
+     * Optional per-channel limits, by channel index, as a share (0..1) of
+     * [intensityCap]. 0 switches a channel off. Missing entries mean 1.0, so a
+     * channel can never exceed the overall cap.
+     */
+    val channelShares: List<Double>? = null,
 )
 
 data class StartRequest(
     val sessionName: String,
     val spec: PatternSpec,
     val limits: SessionLimits,
+    /** Smoothing between levels. Never applied to stops. */
+    val transition: TransitionStyle = TransitionStyle.DEFAULT,
 )
 
 sealed interface StartResult {
@@ -116,6 +124,9 @@ enum class StartRefusal {
 
     /** A software update is downloading, ready or installing. */
     UPDATE_IN_PROGRESS,
+
+    /** Per-channel settings switch off every motor of the connected device. */
+    NO_OUTPUT_ENABLED,
 }
 
 /** Immutable view of the session, published to the UI and the notification. */
@@ -132,6 +143,8 @@ data class SessionSnapshot(
     val stopReason: StopReason?,
     val stopConfirmation: StopConfirmation?,
     val breakReminderCount: Int,
+    /** Current output per channel, 0..100, in channel order. Empty when idle. */
+    val channelPercents: List<Int> = emptyList(),
 ) {
     companion object {
         val IDLE = SessionSnapshot(

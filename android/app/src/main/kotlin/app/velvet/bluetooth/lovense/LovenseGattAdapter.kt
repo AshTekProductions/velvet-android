@@ -16,6 +16,7 @@ import app.velvet.core.DeviceAdapterListener
 import app.velvet.core.DeviceCapabilities
 import app.velvet.core.DeviceDescriptor
 import app.velvet.core.DeviceLinkState
+import app.velvet.core.LinkDiagnostics
 import app.velvet.core.StopConfirmation
 import app.velvet.platform.BluetoothPermissions
 import app.velvet.platform.HandlerScheduler
@@ -62,6 +63,10 @@ class LovenseGattAdapter(
     private var pipeline: LovenseCommandPipeline? = null
     private var connectTimeout: Cancellable? = null
     private var intentionalDisconnect = false
+    private var firmware: Int? = null
+
+    override val linkDiagnostics: LinkDiagnostics?
+        get() = pipeline?.diagnostics(firmware)
 
     override fun connect() {
         if (linkState != DeviceLinkState.DISCONNECTED) return
@@ -98,9 +103,9 @@ class LovenseGattAdapter(
         pipeline?.beginSession(token)
     }
 
-    override fun setIntensity(token: Long, step: Int) {
+    override fun setOutput(token: Long, steps: List<Int>) {
         if (linkState != DeviceLinkState.READY) return
-        pipeline?.setLevel(token, step)
+        pipeline?.setOutput(token, steps)
     }
 
     override fun stop(onComplete: (StopConfirmation) -> Unit) {
@@ -203,7 +208,16 @@ class LovenseGattAdapter(
 
     private fun startIdentification() {
         setState(DeviceLinkState.IDENTIFYING)
-        val p = LovenseCommandPipeline(scheduler, ::writeTx) { level -> listener?.onBatteryLevel(level) }
+        val p = LovenseCommandPipeline(
+            scheduler,
+            ::writeTx,
+            onUnsolicitedBattery = { level -> listener?.onBatteryLevel(level) },
+            onOutputFault = { code ->
+                lastError = code
+                listener?.onAdapterError(code)
+                listener?.onOutputFault(code)
+            },
+        )
         pipeline = p
         identify(p, attempt = 1)
     }
@@ -234,6 +248,7 @@ class LovenseGattAdapter(
             }
             is ModelMatch.Supported -> {
                 val model = match.model
+                firmware = match.firmware
                 descriptor = descriptor.copy(modelCode = type.identifier, modelName = model.name)
                 pipeline?.outputScheme = model.scheme
                 connectTimeout?.cancel()
@@ -244,7 +259,7 @@ class LovenseGattAdapter(
                     acknowledgesCommands = true,
                     verifiedDeviceSideTimeout = false,
                     safetyValidated = model.status == CompatibilityStatus.HARDWARE_VALIDATED,
-                    vibrationMotors = model.vibrationMotors,
+                    channels = model.channels,
                 )
                 setState(DeviceLinkState.READY)
                 requestBattery()

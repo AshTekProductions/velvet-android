@@ -62,6 +62,7 @@ abstract interface class CoreBridge {
     required String name,
     required PatternSpec spec,
     required SessionLimitsRequest limits,
+    TransitionStyle transition = TransitionStyle.smooth,
   });
   Future<void> updateSpec(PatternSpec spec);
   Future<void> updateLimits(SessionLimitsRequest limits);
@@ -80,6 +81,9 @@ abstract interface class CoreBridge {
 
   /// Every Lovense model Velvet knows about, with its compatibility status.
   Future<List<CatalogueEntry>> deviceCatalogue();
+
+  /// Developer diagnostics snapshot (local only, read on request).
+  Future<Map<String, Object?>> diagnostics();
 
   /// Stops, releases the device and deletes native files. Returns the stop confirmation if a session was running.
   Future<StopConfirmation?> releaseForWipe();
@@ -116,12 +120,14 @@ class MethodChannelCoreBridge implements CoreBridge {
     required String name,
     required PatternSpec spec,
     required SessionLimitsRequest limits,
+    TransitionStyle transition = TransitionStyle.smooth,
   }) async {
     final JsonMap reply = asJsonMap(
       await _method.invokeMethod<Object?>('startSession', <String, Object?>{
         'name': name,
         'spec': spec.toWire(),
         'limits': limits.toWire(),
+        'transition': enumToWire(transition),
       }),
       'startSession',
     );
@@ -207,6 +213,12 @@ class MethodChannelCoreBridge implements CoreBridge {
     await _method.invokeMethod<Object?>('deviceCatalogue'),
     'deviceCatalogue',
   ).map(CatalogueEntry.fromWire).toList();
+
+  @override
+  Future<Map<String, Object?>> diagnostics() async => asJsonMap(
+    await _method.invokeMethod<Object?>('diagnostics'),
+    'diagnostics',
+  );
 
   @override
   Future<StopConfirmation?> releaseForWipe() async => optionalEnumFromWire(

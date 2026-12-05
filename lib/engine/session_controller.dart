@@ -15,6 +15,7 @@ import '../storage/outbox_ingestor.dart';
 import '../storage/profile_repository.dart';
 import '../storage/session_repository.dart';
 import 'core_state.dart';
+import 'session_preferences.dart';
 import 'pattern_spec.dart';
 
 /// A wellbeing check-in waiting for a response.
@@ -232,7 +233,20 @@ class SessionController extends ChangeNotifier {
     effective: _profiles.effectiveLimits(_settings.safety),
     usedToday: usedToday(),
     checkInInterval: _settings.wellbeing.checkInInterval,
+    channelShares: channelSharesFor(_profiles.active, _state.device),
   );
+
+  /// The active profile's per-motor shares for the connected device, or null
+  /// for single-motor devices. Learned preferences never touch these: they are
+  /// explicit user limits, enforced natively below the overall cap.
+  static List<double>? channelSharesFor(Profile profile, DeviceState device) {
+    final int count = device.capabilities?.channels.length ?? 0;
+    if (count < 2) return null;
+    return profile.preferences
+        .channelsFor(device.modelCode, count)
+        .map((ChannelSetting s) => s.share)
+        .toList(growable: false);
+  }
 
   PatternSpec buildSpec(Profile profile, {PatternSpec? replay}) {
     final int seed = _random.nextInt(1 << 30);
@@ -266,6 +280,7 @@ class SessionController extends ChangeNotifier {
       name: name,
       spec: spec,
       limits: limits,
+      transition: profile.preferences.transition,
     );
     if (outcome is StartAccepted) {
       _confirmBeforeNextStart = false;
@@ -418,7 +433,8 @@ class SessionController extends ChangeNotifier {
     if (last != null &&
         last.sessionLimit == next.sessionLimit &&
         last.intensityCap == next.intensityCap &&
-        last.checkInInterval == next.checkInInterval) {
+        last.checkInInterval == next.checkInInterval &&
+        listEquals(last.channelShares, next.channelShares)) {
       return;
     }
     _lastSentLimits = next;

@@ -8,6 +8,7 @@ import app.velvet.core.SessionLimits
 import app.velvet.core.SessionMode
 import app.velvet.core.SessionRecord
 import app.velvet.core.SessionSnapshot
+import app.velvet.core.TransitionStyle
 import app.velvet.core.Waveform
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,7 +38,12 @@ object SessionCodec {
         intensityCap = (map["intensityCap"] as Number).toDouble(),
         dailyRemainingMs = (map["dailyRemainingMs"] as Number?)?.toLong(),
         breakReminderIntervalMs = (map["breakReminderIntervalMs"] as Number?)?.toLong(),
+        channelShares = (map["channelShares"] as List<*>?)?.map { (it as Number).toDouble() },
     )
+
+    /** Missing means the default; an unknown name is rejected. */
+    fun transitionFrom(name: String?): TransitionStyle =
+        if (name == null) TransitionStyle.DEFAULT else TransitionStyle.valueOf(name)
 
     fun snapshotToMap(s: SessionSnapshot): Map<String, Any?> = mapOf(
         "phase" to s.phase.name,
@@ -52,6 +58,7 @@ object SessionCodec {
         "stopReason" to s.stopReason?.name,
         "stopConfirmation" to s.stopConfirmation?.name,
         "breakReminderCount" to s.breakReminderCount,
+        "channelPercents" to s.channelPercents,
     )
 
     fun deviceToMap(d: DeviceSnapshot): Map<String, Any?> = mapOf(
@@ -70,6 +77,9 @@ object SessionCodec {
                 "verifiedDeviceSideTimeout" to it.verifiedDeviceSideTimeout,
                 "safetyValidated" to it.safetyValidated,
                 "vibrationMotors" to it.vibrationMotors,
+                "channels" to it.channels.map { c ->
+                    mapOf("label" to c.label, "placement" to c.placement, "maxStep" to c.maxStep)
+                },
             )
         },
     )
