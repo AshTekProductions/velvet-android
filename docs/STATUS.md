@@ -43,8 +43,15 @@
 - **Screens captured in portrait and landscape:** 16 screens each.
 - **Not captured in screenshots:** the active session, stopped, onboarding and app-lock screens need a connected device or a fresh install. They are covered by the geometry tests only.
 
+### Published release (2026-12-05)
+- https://github.com/AshTekProductions/velvet-android/releases/tag/v1.1.1. It is the official latest release, not a draft or pre-release, tagged on commit d9c71bc.
+- Assets: APK (SHA-256 f14dfb6f…77de, 61,758,195 bytes), `velvet-release.json`, `.sig`, `SHA256SUMS.txt` and `RELEASE_NOTES.txt`.
+- All assets download anonymously, through redirects to release-assets.githubusercontent.com, which is on the allowlist. The downloaded copies verify: checksum, manifest signature, and APK signer 1b1024ca…d460.
+- The production APK contains the real GitHub repository and no staging host or certificate.
+- Emulator: the published APK (byte-identical) checked real GitHub. It verified the signed manifest, reported up to date, and returned to offline.
+- The git history contains no keys, credential values, APKs or backups.
+
 ### Not verified
-- Against real GitHub: nothing is published yet.
 - On a physical phone: updater, landscape and Bluetooth.
 - The staging build uses versionCode 2, so on the emulator the 1.1.1 "What's new" screen appeared at the staging step rather than after the final update.
 
