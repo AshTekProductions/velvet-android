@@ -1,0 +1,4 @@
+# Signed release files must stay byte-for-byte identical (signatures cover exact bytes).
+Releases/** -text
+release-notes/*.txt -text
+android/update-manifest-public-key.txt -text
