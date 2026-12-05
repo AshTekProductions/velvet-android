@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../core/app_log.dart';
 import '../engine/core_state.dart';
@@ -45,32 +46,77 @@ class DeviceController extends ChangeNotifier {
   RememberedDevice? _remembered;
   bool _disposed = false;
 
+  // Discovery is single-flight: one permission / Bluetooth / scan sequence at a
+  // time. Stopping discovery (leaving the screen) makes any sequence still
+  // waiting on a system prompt finish without starting a scan.
+  Future<void>? _discovery;
+  int _discoveryRun = 0;
+  int _discoveryLatest = 0;
+
   ScanUpdate get scan => _scan;
   DeviceIssue? get issue => _issue;
   RememberedDevice? get remembered => _remembered;
 
-  Future<void> startDiscovery() async {
-    _issue = null;
-    if (!await _system.requestPermissions(PermissionGroup.scan)) {
-      return _setIssue(DeviceIssue.permissionDenied);
-    }
-    if (!await _system.bluetoothEnabled() &&
-        !await _system.requestEnableBluetooth()) {
-      return _setIssue(DeviceIssue.bluetoothOff);
-    }
-    if (await _system.locationServicesRequired() &&
-        !await _system.locationServicesEnabled()) {
-      return _setIssue(DeviceIssue.locationServicesOff);
-    }
-    _scanSubscription ??= _core.scanUpdates.listen(
-      _onScan,
-      onError: (Object e) => logDiagnostic('device.scanStream', e),
+  /// Ask for what discovery needs, one step at a time, then scan.
+  ///
+  /// Repeated calls while a sequence is running (a second tap, a rebuild) join
+  /// it, so the system prompts are shown at most once per interaction.
+  Future<void> startDiscovery() {
+    final Future<void>? running = _discovery;
+    if (running != null && _discoveryRun == _discoveryLatest) return running;
+    final int run = ++_discoveryLatest;
+    _discoveryRun = run;
+    final Future<void> next = (running ?? Future<void>.value()).then(
+      (_) => _discover(run),
     );
-    final String? error = await _core.startScan();
-    if (error != null) _setIssue(_issueFor(error));
+    _discovery = next;
+    unawaited(
+      next.whenComplete(() {
+        if (identical(_discovery, next)) _discovery = null;
+      }),
+    );
+    return next;
+  }
+
+  bool _current(int run) => !_disposed && run == _discoveryLatest;
+
+  Future<void> _discover(int run) async {
+    _issue = null;
+    try {
+      if (!await _system.requestPermissions(PermissionGroup.scan)) {
+        if (_current(run)) _setIssue(DeviceIssue.permissionDenied);
+        return;
+      }
+      if (!_current(run)) return;
+      // Native answers true only once Android reports Bluetooth fully on.
+      if (!await _system.bluetoothEnabled() &&
+          !await _system.requestEnableBluetooth()) {
+        if (_current(run)) _setIssue(DeviceIssue.bluetoothOff);
+        return;
+      }
+      if (!_current(run)) return;
+      if (await _system.locationServicesRequired() &&
+          !await _system.locationServicesEnabled()) {
+        if (_current(run)) _setIssue(DeviceIssue.locationServicesOff);
+        return;
+      }
+      if (!_current(run)) return;
+      _scanSubscription ??= _core.scanUpdates.listen(
+        _onScan,
+        onError: (Object e) => logDiagnostic('device.scanStream', e),
+      );
+      final String? error = await _core.startScan();
+      if (error != null && _current(run)) _setIssue(_issueFor(error));
+    } on PlatformException catch (e) {
+      // A platform call failed (for example a prompt already open). Report it
+      // as a failed scan the person can retry; nothing was started.
+      logDiagnostic('device.discovery', e);
+      if (_current(run)) _setIssue(DeviceIssue.scanFailed);
+    }
   }
 
   Future<void> stopDiscovery() async {
+    _discoveryLatest++;
     await _core.stopScan();
     await _scanSubscription?.cancel();
     _scanSubscription = null;

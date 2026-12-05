@@ -54,6 +54,10 @@ class BleScanner(
             scanner.startScan(null, settings, callback)
         } catch (e: SecurityException) {
             return fail("PERMISSION_DENIED")
+        } catch (e: IllegalStateException) {
+            // The adapter left STATE_ON between the check above and this call
+            // (being switched off, or still finishing turning on).
+            return fail("BLUETOOTH_OFF")
         }
         status = ScanStatus.SCANNING
         timeout = scheduler.postDelayed(SCAN_DURATION_MS) { stop() }
@@ -74,6 +78,17 @@ class BleScanner(
         }
         status = ScanStatus.IDLE
         publishNow(null)
+    }
+
+    /**
+     * Bluetooth is turning off. Android has already ended the scan; record that
+     * and tell the UI why, instead of reporting "scanning" until the timeout.
+     */
+    fun onBluetoothOff() {
+        if (status != ScanStatus.SCANNING) return
+        timeout?.cancel()
+        timeout = null
+        fail("BLUETOOTH_OFF")
     }
 
     private fun fail(code: String): String {

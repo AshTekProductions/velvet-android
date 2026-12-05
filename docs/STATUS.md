@@ -1,4 +1,41 @@
-# Implementation status, 2026-12-05 (v1.2.0+4, published)
+# Implementation status, 2026-12-05 (v1.2.1+5 hotfix built and signed, NOT published; v1.2.0+4 is the published release)
+
+## v1.2.1: Bluetooth activation hotfix (built, awaiting review; not published)
+Reported on a physical phone: Bluetooth was off, the person allowed Velvet to turn it on in Android's prompt, and Velvet then repeatedly crashed or stopped.
+
+- **Evidence status:** no logcat or stack trace from the affected phone has been captured yet, because no phone was connected to this machine. The emulator (API 34) does **not** produce a process crash on this path under any scenario tried. The causes below were established by code inspection and emulator reproduction. **Confirming the physical crash's stack trace is still outstanding.**
+- **Reproduced defect 1: Velvet restarts under the prompt.** If the activity is recreated while the prompt is open (a configuration change Velvet did not declare, such as `navigation`, `touchscreen`, font weight or colour mode; a Bluetooth accessory connecting when Bluetooth comes on can change input configuration), the whole Flutter UI restarted at Home. To the person this looks exactly like Velvet stopping. Android's prompt result was then delivered to the new activity, whose bridge had no pending request, so the answer was dropped. Screenshot `docs/verification/v1.2.1/00_v1.2.0_ui_restarted_under_prompt.png`.
+- **Defect 2: no wait for Bluetooth to be fully on.** 1.2.0 answered the prompt with `isEnabled()` the moment it closed. Many phones close the prompt while the radio is still `TURNING_ON`, so Velvet reported "Bluetooth off" after the person had allowed it.
+- **Defect 3: not single-flight.** Each "Scan again" tap or repeated call started a new permission → prompt → scan sequence. A sequence still waiting on the prompt would start scanning even after the screen closed,. A second request while a prompt was open got "Bluetooth off" (`BUSY`) for the Bluetooth prompt and an uncaught `PlatformException` for the permission prompt.
+- **Defect 4: unhandled race.** `BluetoothLeScanner.startScan` throws `IllegalStateException` if the adapter leaves `STATE_ON` between the check and the call. That exception was not handled, and an uncaught exception on the core thread kills the process. Separately, a scan cut off by Bluetooth going off kept reporting "scanning" until its 20 s timeout.
+- **Fix:**
+  - `platform/BluetoothActivation` is process-wide. It shows one prompt at a time, later requests join the open prompt, and it answers `true` only once Android broadcasts `STATE_ON`. Declining, cancelling, or the radio falling back off answers `false`. A radio that never reports is bounded at 10 s.
+  - `platform/BluetoothPowerMonitor` is the single adapter-state receiver, registered once on the application context.
+  - The scanner maps the `IllegalStateException` to `BLUETOOTH_OFF`, and ends and reports a scan when Bluetooth turns off.
+  - `DeviceController` discovery is single-flight, and leaving the screen cancels any pending scan start.
+  - The manifest declares the remaining declarable configuration changes, so the activity is no longer recreated by them.
+  - A destroyed activity's bridge only releases the event sinks it installed itself.
+- **Unchanged:** session safety core, Pineapples, limits, battery cutoff, the update interlock, `DeviceHub`'s own Bluetooth-off stop path (sessions still stop on `STATE_TURNING_OFF` and never resume by themselves), data schema and device registry.
+- **Automated tests:**
+  - Kotlin 145/145, including 14 new `BluetoothActivationTest` cases.
+  - Dart 174 passed plus the opt-in tool skipped, including 10 new tests in `bluetooth_activation_test.dart`. 4 of those fail against the 1.2.0 controller.
+  - `flutter analyze` is clean.
+- **Emulator (API 34, signed 1.2.1 installed over 1.2.0):** each scenario below ended with no crash. Screenshots are in `docs/verification/v1.2.1/`.
+  - Bluetooth off, then allowed: scanning starts once, only after it is on.
+  - A configuration change while the prompt is open: no restart, and the same process.
+  - Declined: a clear "Bluetooth is off" message and no re-prompt.
+  - Home during the prompt with "Don't keep activities" on, then allowed: one prompt and one scan.
+  - Rotation during the prompt.
+  - Bluetooth switched off during a scan: "Bluetooth is off" shown at once.
+  - Bluetooth toggled 5 times while scanning: no rescan by itself.
+  - Restart with Bluetooth off: no prompt, and data kept.
+- **Not verified:**
+  - The physical phone's crash (stack trace still to be captured).
+  - Bluetooth switched off during an active session on real hardware.
+  - Android 11 / 12 devices.
+  - Vendor prompts (Samsung, Xiaomi and others).
+- **Release files:** `Releases/v1.2.1/`. The APK is SHA-256 6f5177b2…f768, 61,840,119 bytes, versionCode 5, signer 1b1024ca…d460, and the manifest signature verifies. Not uploaded, tagged or pushed.
+
 
 ## v1.2.0: expanded Lovense compatibility (see `BLUETOOTH.md`)
 - **Why Edge was refused in 1.1.1:** it identifies as `P` (two motors), and 1.1.1 allowed single-motor models only.

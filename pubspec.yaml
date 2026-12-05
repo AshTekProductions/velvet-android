@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versionName+versionCode. Increase the build number for every release APK so
 # signed updates install over the previous version and preserve user data.
-version: 1.2.0+4
+version: 1.2.1+5
 
 environment:
   sdk: ^3.14.0

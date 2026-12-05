@@ -1,0 +1,16 @@
+{
+  "format": "velvet-release-manifest",
+  "formatVersion": 1,
+  "packageName": "app.velvet",
+  "versionName": "1.2.1",
+  "versionCode": 5,
+  "minSdk": 30,
+  "apk": {
+    "name": "Velvet_v1.2.1.apk",
+    "size": 61840119,
+    "sha256": "6f5177b280e4b14e32f43c709f99f06cd4887aac15459058893327f81ad6f768"
+  },
+  "signingCertSha256": "1b1024ca779cde1ae87dddcf1b94f1aa44e43cca217333b4106f42c57396d460",
+  "releaseNotes": "Velvet 1.2.1\n\n- Turning Bluetooth on from Velvet is more reliable. Velvet asks once, waits until Android confirms Bluetooth is fully on, and only then looks for devices. Declining simply leaves Bluetooth off.\n- Velvet no longer restarts from the home screen when a Bluetooth accessory connects or a display setting changes while it is open.\n- If Bluetooth is switched off while Velvet is looking for devices, it now says so instead of continuing to show \"Scanning\".\n- No model has been tested on physical hardware yet; all supported models still say \"physical testing outstanding\".\n- Your profiles, preferences, history and settings are unchanged.",
+  "publishedAt": "2026-12-05"
+}

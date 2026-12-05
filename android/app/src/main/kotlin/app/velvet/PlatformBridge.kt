@@ -1,5 +1,6 @@
 package app.velvet
 
+import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Intent
@@ -14,6 +15,7 @@ import app.velvet.bluetooth.lovense.LovenseModels
 import app.velvet.core.StartRequest
 import app.velvet.core.StartResult
 import app.velvet.core.StopReason
+import app.velvet.platform.AdapterPower
 import app.velvet.platform.BluetoothPermissions
 import app.velvet.platform.SessionCodec
 import app.velvet.security.BackupCrypto
@@ -39,9 +41,12 @@ class PlatformBridge(private val activity: MainActivity) {
     private val worker: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "velvet-bridge").apply { isDaemon = true } }
 
     private var pendingPermission: MethodChannel.Result? = null
-    private var pendingEnableBluetooth: MethodChannel.Result? = null
     private var pendingCreate: Pair<MethodChannel.Result, ByteArray>? = null
     private var pendingOpen: MethodChannel.Result? = null
+
+    // The stream sinks this bridge installed, so detach only removes its own.
+    private var stateSink: ((Map<String, Any?>) -> Unit)? = null
+    private var scanSink: ((Map<String, Any?>) -> Unit)? = null
 
     private val permissionLauncher: ActivityResultLauncher<Array<String>> =
         activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -50,9 +55,10 @@ class PlatformBridge(private val activity: MainActivity) {
         }
 
     private val enableBluetoothLauncher: ActivityResultLauncher<Intent> =
-        activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            pendingEnableBluetooth?.success(bluetoothEnabled())
-            pendingEnableBluetooth = null
+        activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            // May be delivered to a recreated activity. The process-wide coordinator
+            // still answers every caller, and only once the adapter is really on.
+            core.bluetoothActivation.onPromptResult(result.resultCode == Activity.RESULT_OK, core.bluetoothPower())
         }
 
     private val createDocumentLauncher: ActivityResultLauncher<String> =
@@ -75,11 +81,14 @@ class PlatformBridge(private val activity: MainActivity) {
         MethodChannel(messenger, SYSTEM_CHANNEL).setMethodCallHandler(::onSystemCall)
         EventChannel(messenger, STATE_CHANNEL).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-                core.setStateSink { events.success(it) }
+                val sink: (Map<String, Any?>) -> Unit = { events.success(it) }
+                stateSink = sink
+                core.setStateSink(sink)
             }
 
             override fun onCancel(arguments: Any?) {
-                core.setStateSink(null)
+                core.releaseSinks(stateSink, null)
+                stateSink = null
             }
         })
         MethodChannel(messenger, UPDATE_CHANNEL).setMethodCallHandler(::onUpdateCall)
@@ -95,11 +104,14 @@ class PlatformBridge(private val activity: MainActivity) {
         })
         EventChannel(messenger, SCAN_CHANNEL).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-                core.setScanSink { events.success(it) }
+                val sink: (Map<String, Any?>) -> Unit = { events.success(it) }
+                scanSink = sink
+                core.setScanSink(sink)
             }
 
             override fun onCancel(arguments: Any?) {
-                core.setScanSink(null)
+                core.releaseSinks(null, scanSink)
+                scanSink = null
             }
         })
     }
@@ -108,8 +120,9 @@ class PlatformBridge(private val activity: MainActivity) {
         // Leaving Velvet ends any network access (cancels a check or download).
         updater.goOffline()
         Updater.setSink(null)
-        core.setStateSink(null)
-        core.setScanSink(null)
+        core.releaseSinks(stateSink, scanSink)
+        stateSink = null
+        scanSink = null
         worker.shutdown()
     }
 
@@ -277,16 +290,23 @@ class PlatformBridge(private val activity: MainActivity) {
     private fun bluetoothEnabled(): Boolean =
         activity.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 
+    /**
+     * Answers true only once Android reports the adapter fully on. One system
+     * prompt at a time: repeated calls join the open prompt (see [BluetoothActivation]).
+     */
     private fun requestEnableBluetooth(result: MethodChannel.Result) {
-        if (bluetoothEnabled()) return result.success(true)
-        if (!BluetoothPermissions.canConnect(activity)) return result.error("PERMISSION_DENIED", null, null)
-        if (pendingEnableBluetooth != null) return result.error("BUSY", null, null)
-        pendingEnableBluetooth = result
+        val power = core.bluetoothPower()
+        if (power != AdapterPower.ON && !BluetoothPermissions.canConnect(activity)) {
+            return result.error("PERMISSION_DENIED", null, null)
+        }
+        val mustPrompt = core.bluetoothActivation.request(power) { on -> result.success(on) }
+        if (!mustPrompt) return
         try {
             enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
         } catch (e: SecurityException) {
-            pendingEnableBluetooth = null
-            result.error("PERMISSION_DENIED", null, null)
+            core.bluetoothActivation.onPromptFailed()
+        } catch (e: android.content.ActivityNotFoundException) {
+            core.bluetoothActivation.onPromptFailed()
         }
     }
 

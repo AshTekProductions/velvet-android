@@ -20,7 +20,10 @@ import app.velvet.core.StartResult
 import app.velvet.core.StopConfirmation
 import app.velvet.core.StopReason
 import app.velvet.core.UpdateInterlock
+import app.velvet.platform.AdapterPower
 import app.velvet.platform.BatteryMonitor
+import app.velvet.platform.BluetoothActivation
+import app.velvet.platform.BluetoothPowerMonitor
 import app.velvet.platform.HandlerScheduler
 import app.velvet.platform.SessionCodec
 import app.velvet.platform.SessionOutbox
@@ -52,6 +55,15 @@ class VelvetCore private constructor(private val app: Context) {
     private val hub = DeviceHub(app, scheduler, runtime) { publishState() }
     private val scanner = BleScanner(app, scheduler, ::onScanUpdate)
     private val battery = BatteryMonitor(app, scheduler, ::onPhoneBattery)
+
+    /** "Turn Bluetooth on" coordination. Process-wide so it survives activity recreation. Main thread only. */
+    val bluetoothActivation = BluetoothActivation(HandlerScheduler(main))
+    private val bluetoothPower = BluetoothPowerMonitor(app, main) { power ->
+        bluetoothActivation.onAdapterPower(power)
+        if (power == AdapterPower.TURNING_OFF || power == AdapterPower.OFF) {
+            scheduler.post { scanner.onBluetoothOff() }
+        }
+    }
 
     @Volatile private var sessionActive = false
     @Volatile private var activeLimitMs = 0L
@@ -87,7 +99,11 @@ class VelvetCore private constructor(private val app: Context) {
         // A session cut short by process death was never confirmed stopped.
         manualSwitchOffPending = interruptedSessionRecovered
         runtime.listener = RuntimeListener()
+        bluetoothPower.register()
     }
+
+    /** Current adapter power. Any thread. */
+    fun bluetoothPower(): AdapterPower = bluetoothPower.current()
 
     /** The updater's narrow, safety-preserving view of the core. Sends no device commands. */
     val updateGate: UpdateGate = object : UpdateGate {
@@ -232,6 +248,15 @@ class VelvetCore private constructor(private val app: Context) {
     fun setScanSink(sink: ((Map<String, Any?>) -> Unit)?) {
         scanSink = sink
         if (sink == null) stopScan()
+    }
+
+    /**
+     * Clears the sinks only if they are still [state] and [scan]. A destroyed
+     * activity must never detach the streams of the activity that replaced it.
+     */
+    fun releaseSinks(state: ((Map<String, Any?>) -> Unit)?, scan: ((Map<String, Any?>) -> Unit)?) {
+        if (state != null && stateSink === state) setStateSink(null)
+        if (scan != null && scanSink === scan) setScanSink(null)
     }
 
     /** Called from the activity. Stops scanning when hidden and drops an idle link after a grace period. */
