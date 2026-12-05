@@ -1,4 +1,4 @@
-# Implementation status, 2026-12-05 (v1.2.0+4, not published)
+# Implementation status, 2026-12-05 (v1.2.0+4, published)
 
 ## v1.2.0: expanded Lovense compatibility (see `BLUETOOTH.md`)
 - **Why Edge was refused in 1.1.1:** it identifies as `P` (two motors), and 1.1.1 allowed single-motor models only.
@@ -13,6 +13,20 @@
 - **Data:** no schema change, so profiles, preferences, history and settings are untouched.
 - **Automated tests:** 131/131 Kotlin and 164/164 Dart, plus the opt-in tool. New tests cover registry matching (exact identifiers, firmware gating, unknown and ambiguous IDs, no-validation-claim guard), two-motor and Flexer stops (partial acknowledgement, link loss between motors, stale levels after a stop, nothing sent before identification), the Supported devices page and per-device pairing messages.
 - **Not verified:** everything on hardware. Edge 2, Hush 2 and Lush 2 identifiers are unconfirmed; Glint and Lush Mini identifiers are unknown.
+
+### Published release (2026-12-05)
+- https://github.com/AshTekProductions/velvet-android/releases/tag/v1.2.0. It is the official latest release, not a draft or pre-release, tagged on commit 73387cb. The existing signed build was published unchanged. v1.1.1 is retained.
+- Assets: APK (SHA-256 6a8b965a…c115, 61,840,119 bytes, versionCode 4), `velvet-release.json`, `.sig`, `SHA256SUMS.txt` and `RELEASE_NOTES.txt`.
+- The downloaded copies, fetched anonymously, verify: checksum, manifest signature against the embedded public key (a tampered copy is rejected), and APK signer 1b1024ca…d460. GitHub's own asset digest matches.
+- `api.github.com/.../releases/latest` returns `v1.2.0`.
+- **Emulator, production update path:**
+  1. The published 1.1.1 APK (byte-identical) was installed fresh.
+  2. Consent was given, and the app checked real GitHub. It found "Velvet 1.2.0", 59.0 MB, with its signed notes.
+  3. It downloaded and verified the APK, then returned to offline by itself.
+  4. Android's install permission was granted, and Android's "update this app?" dialog was confirmed.
+  5. Result: 1.2.0 (versionCode 4) installed in place, and the one-time 1.2.0 "What's new" screen appeared. Screenshots are in `docs/verification/v1.2.0/update-e2e/`.
+- When the install permission is granted, Android restarts Velvet, which comes back offline. The user then re-enables access and checks again. This is expected.
+- Every device compatibility status still reads "physical testing outstanding".
 
 # Implementation status, 2026-12-05 (v1.1.1+3)
 
