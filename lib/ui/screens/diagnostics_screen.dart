@@ -7,8 +7,11 @@ import '../../app/app_services.dart';
 import '../../core/app_log.dart';
 import '../../core/json_read.dart';
 import '../components/panels.dart';
+import '../components/velvet_button.dart';
+import '../components/velvet_icon.dart';
 import '../components/velvet_page.dart';
 import '../theme/velvet_theme.dart';
+import 'connection_report_screen.dart';
 
 /// Optional developer diagnostics. Off unless switched on in Settings.
 ///
@@ -143,6 +146,18 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen>
             ],
           ),
         ],
+        const SizedBox(height: 12),
+        VelvetButton(
+          key: const ValueKey<String>('diagnostics-connection-report'),
+          label: 'Connection report',
+          subtitle: 'The last connection attempt, step by step, to copy',
+          icon: VelvetIcons.info,
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const ConnectionReportScreen(),
+            ),
+          ),
+        ),
       ],
     );
   }

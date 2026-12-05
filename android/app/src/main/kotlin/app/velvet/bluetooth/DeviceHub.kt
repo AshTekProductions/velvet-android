@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import android.os.Build
+import app.velvet.BuildConfig
 import app.velvet.bluetooth.lovense.LovenseGattAdapter
 import app.velvet.core.LinkDiagnostics
 import app.velvet.core.Cancellable
@@ -46,6 +48,10 @@ class DeviceHub(
     private var batteryPoll: Cancellable? = null
     private var bluetoothReceiverRegistered = false
 
+    /** Record of the latest connection attempt. Kept after the link is released; memory only. */
+    private var lastLog: ConnectionLog? = null
+    private var lastLogName: String? = null
+
     fun snapshot(): DeviceSnapshot {
         val a = adapter
         return DeviceSnapshot(
@@ -65,6 +71,18 @@ class DeviceHub(
     /** Link health counters of the connected adapter, for developer diagnostics. */
     fun linkDiagnostics(): LinkDiagnostics? = adapter?.linkDiagnostics
 
+    /**
+     * Plain-text report of the latest connection attempt, or null if there has
+     * been none since Velvet started. Local only; no address or serial number.
+     */
+    fun connectionReport(): String? = lastLog?.render(
+        listOf(
+            "Velvet ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}",
+            "Device: ${lastLogName ?: "unnamed"} (address not included)",
+        ),
+    )
+
     /** Connect to [address]. Returns an error code, or null when connection started. */
     fun connect(address: String, advertisedName: String?): String? {
         if (runtime.isBusy) return "SESSION_ACTIVE"
@@ -79,7 +97,10 @@ class DeviceHub(
         if (bluetooth == null || !bluetooth.isEnabled) return "BLUETOOTH_OFF"
         releaseAdapter()
         val device = bluetooth.getRemoteDevice(address)
-        val next = LovenseGattAdapter(context, device, advertisedName, scheduler)
+        val log = ConnectionLog(scheduler::nowElapsedMs)
+        lastLog = log
+        lastLogName = advertisedName
+        val next = LovenseGattAdapter(context, device, advertisedName, scheduler, log)
         next.listener = adapterListener(next)
         adapter = next
         battery = null

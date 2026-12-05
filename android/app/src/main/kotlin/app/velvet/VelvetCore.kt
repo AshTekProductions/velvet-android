@@ -183,6 +183,14 @@ class VelvetCore private constructor(private val app: Context) {
         }
     }
 
+    /** Local plain-text report of the latest connection attempt, or null. Read on request only. */
+    fun connectionReport(callback: (String?) -> Unit) {
+        scheduler.post {
+            val report = hub.connectionReport()
+            main.post { callback(report) }
+        }
+    }
+
     // ---- Session control -----------------------------------------------------------------
 
     /** Highest priority: runs before any other queued core work. Safe from any thread. */

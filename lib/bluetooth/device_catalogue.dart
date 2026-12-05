@@ -81,30 +81,88 @@ class CatalogueEntry {
       alsoCovers.isEmpty ? name : '$name (also ${alsoCovers.join(', ')})';
 }
 
-/// Plain explanation for a device Velvet identified but will not control.
-/// Every case states that nothing was sent to the device.
-String unsupportedDeviceMessage({
+/// What Velvet sent before a connection attempt stopped.
+const String nothingSentMessage = 'Nothing was sent to the device.';
+const String identificationOnlyMessage =
+    'Velvet sent only identification requests (“DeviceType;”). '
+    'No motor commands were sent.';
+const String noMotorCommandsMessage = 'No motor commands were sent.';
+
+/// Error codes for which identification requests may have been written.
+const Set<String> identificationStageCodes = <String>{
+  'IDENTIFY_NO_REPLY',
+  'IDENTIFY_MALFORMED',
+  'IDENTIFY_WRITE_FAILED',
+  'IDENTIFY_FAILED',
+  'MODEL_UNKNOWN',
+  'MODEL_NOT_SUPPORTED',
+  'MODEL_FIRMWARE_UNSUPPORTED',
+};
+
+/// Plain explanation of why connecting to or identifying a device stopped,
+/// or null if [errorCode] isn't a connection-stage failure (those are shown
+/// elsewhere, such as missing permissions or Bluetooth being off).
+///
+/// Each stage has its own wording, and each says exactly what was sent:
+/// nothing, or only identification requests. It never guesses at causes it
+/// has no evidence for.
+String? deviceProblemMessage({
   required String? errorCode,
   required String? modelName,
   required String? modelCode,
   CatalogueEntry? entry,
 }) {
-  const String nothingSent = 'No commands were sent to it.';
   return switch (errorCode) {
+    'CONNECT_FAILED' =>
+      'Android reported that the connection failed. $nothingSentMessage',
+    'CONNECT_TIMEOUT' =>
+      'The device didn\'t accept a connection within 20 seconds. '
+          '$nothingSentMessage',
+    'DISCONNECTED_DURING_SETUP' =>
+      'The connection dropped before setup finished. $noMotorCommandsMessage',
+    'SETUP_TIMEOUT' =>
+      'Connected, but setup didn\'t finish within 20 seconds. '
+          '$noMotorCommandsMessage',
+    'DISCOVERY_FAILED' =>
+      'Connected, but Android couldn\'t read the device\'s services. '
+          '$nothingSentMessage',
+    'NO_KNOWN_SERVICE' =>
+      'Connected, but the device doesn\'t offer a Lovense control service '
+          'Velvet recognises. $nothingSentMessage',
+    'MISSING_CHARACTERISTIC' =>
+      'Connected, but the device\'s Lovense service is missing a part Velvet '
+          'needs to talk to it. $nothingSentMessage',
+    'NOTIFY_FAILED' =>
+      'Connected, but replies from the device couldn\'t be switched on, so '
+          'its model can\'t be checked. $nothingSentMessage',
+    'IDENTIFY_NO_REPLY' =>
+      'Connected, but the device didn\'t answer when asked which model it '
+          'is. $identificationOnlyMessage',
+    'IDENTIFY_WRITE_FAILED' =>
+      'Connected, but Android couldn\'t deliver the request asking the '
+          'device which model it is. $noMotorCommandsMessage',
+    'IDENTIFY_MALFORMED' =>
+      'The device answered, but Velvet couldn\'t read a model from its '
+          'reply. $identificationOnlyMessage',
+    'IDENTIFY_FAILED' =>
+      'Velvet couldn\'t confirm which model this is. '
+          '$identificationOnlyMessage',
+    'LINK_LOST' => 'The connection to the device was lost.',
     'MODEL_UNKNOWN' =>
       'This is a Lovense model Velvet doesn\'t recognise'
-          '${modelCode == null ? '' : ' (it reports “$modelCode”)'}. $nothingSent',
+          '${modelCode == null ? '' : ' (it reports “$modelCode”)'}. '
+          '$identificationOnlyMessage',
     'MODEL_FIRMWARE_UNSUPPORTED' =>
       '${modelName ?? 'This device'} needs firmware '
-          '${entry?.minFirmware ?? 'newer than it reports'} or later for Velvet. $nothingSent',
-    'IDENTIFY_FAILED' =>
-      'Velvet couldn\'t confirm which model this is. $nothingSent '
-          'Make sure it isn\'t connected to another app, then try again.',
-    _ when entry == null =>
-      '${modelName ?? 'This model'} isn\'t supported. $nothingSent',
-    _ =>
+          '${entry?.minFirmware ?? 'newer than it reports'} or later for '
+          'Velvet. $identificationOnlyMessage',
+    'MODEL_NOT_SUPPORTED' when entry != null =>
       '${modelName ?? entry.name}: ${entry.status.label}. '
-          '${_firstSentence(entry.notes)} $nothingSent',
+          '${_firstSentence(entry.notes)} $identificationOnlyMessage',
+    'MODEL_NOT_SUPPORTED' =>
+      '${modelName ?? 'This model'} isn\'t supported. '
+          '$identificationOnlyMessage',
+    _ => null,
   };
 }
 

@@ -46,6 +46,8 @@ class LovenseCommandPipeline(
     private val transport: LovenseTransport,
     private val onUnsolicitedBattery: (Int) -> Unit,
     private val onOutputFault: (String) -> Unit = {},
+    /** Plain-text protocol events for the local connection report. Never user data. */
+    private val trace: (String) -> Unit = {},
 ) {
     private enum class Kind { LEVEL, QUERY, STOP }
 
@@ -57,6 +59,13 @@ class LovenseCommandPipeline(
         var writeDone: Boolean = false,
         var timeout: Cancellable? = null,
         var startedAtMs: Long = 0,
+        /**
+         * A matching reply that arrived before Android reported the write as
+         * complete. A device may answer before the write callback is
+         * delivered; the reply is kept and used once the write is confirmed,
+         * so the next write still waits for the radio.
+         */
+        var earlyReply: String? = null,
     )
 
     private class PendingQuery(val query: LovenseQuery, val callback: (String?) -> Unit)
@@ -91,6 +100,7 @@ class LovenseCommandPipeline(
     private var stopWritten = BooleanArray(0)
     private var stopAcked = BooleanArray(0)
     private val rxBuffer = StringBuilder()
+    private var rxFlush: Cancellable? = null
     private var discardingLine = false
     private var closed = false
 
@@ -213,6 +223,10 @@ class LovenseCommandPipeline(
         if (!success) {
             inFlight = null
             writeFailures++
+            trace(
+                "${current.label()}: write not confirmed by Android" +
+                    (if (current.earlyReply != null) " (a reply had already arrived; not used)" else ""),
+            )
             when (current.kind) {
                 Kind.STOP -> retryOrAdvanceStop()
                 Kind.QUERY -> completeActiveQuery(null)
@@ -222,6 +236,11 @@ class LovenseCommandPipeline(
             return
         }
         if (current.kind == Kind.STOP) stopWritten[current.part] = true
+        val early = current.earlyReply
+        if (early != null) {
+            accept(current, early)
+            return
+        }
         if (stopRequested && current.kind != Kind.STOP) {
             abandonInFlight()
             pump()
@@ -232,8 +251,13 @@ class LovenseCommandPipeline(
 
     /** Called by the transport for each notification payload. */
     fun onNotification(bytes: ByteArray) {
+        if (closed) return
+        rxFlush?.cancel()
+        rxFlush = null
         for (b in bytes) {
             val c = (b.toInt() and 0xFF).toChar()
+            // Padding and line breaks are never part of a reply.
+            if (c == '\u0000' || c == '\r' || c == '\n') continue
             if (c == ';') {
                 val line = rxBuffer.toString()
                 rxBuffer.setLength(0)
@@ -248,12 +272,26 @@ class LovenseCommandPipeline(
                 discardingLine = true
             }
         }
+        if (rxBuffer.isNotEmpty() && !discardingLine) {
+            // A reply without its ';' terminator: take it as complete once the
+            // device has been quiet for a moment, rather than dropping it.
+            rxFlush = scheduler.postDelayed(RX_IDLE_FLUSH_MS) {
+                rxFlush = null
+                if (closed || rxBuffer.isEmpty()) return@postDelayed
+                val line = rxBuffer.toString()
+                rxBuffer.setLength(0)
+                trace("Reply had no ';' terminator; taken as complete after $RX_IDLE_FLUSH_MS ms of silence")
+                onLine(line)
+            }
+        }
     }
 
     /** Link lost or closed: complete everything with failure. */
     fun close() {
         if (closed) return
         closed = true
+        rxFlush?.cancel()
+        rxFlush = null
         acceptedToken = NO_TOKEN
         wanted = null
         inFlight?.timeout?.cancel()
@@ -269,28 +307,50 @@ class LovenseCommandPipeline(
             // A late reply to an earlier command. Never let it count as a stop
             // acknowledgement: being conservative here only ever under-reports.
             unansweredOk--
+            trace("Late \"OK\" from an earlier command ignored")
             return
         }
-        if (current != null && current.writeDone && matches(current, line)) {
-            current.timeout?.cancel()
-            inFlight = null
-            noteAck(current)
-            when (current.kind) {
-                Kind.STOP -> {
-                    stopAcked[current.part] = true
-                    stopWrites[current.part].channels.forEach { confirmed[it] = 0 }
-                    advanceStop()
-                }
-                Kind.QUERY -> completeActiveQuery(line)
-                Kind.LEVEL -> {
-                    val w = current.write!!
-                    w.channels.forEachIndexed { i, ch -> confirmed[ch] = w.values[i] }
-                }
+        if (current != null && matches(current, line)) {
+            if (current.writeDone) {
+                accept(current, line)
+            } else if (current.earlyReply == null) {
+                current.earlyReply = line
+                trace("${current.label()}: reply arrived before Android confirmed the write; kept until it does")
             }
-            pump()
             return
         }
-        LovenseProtocol.parseBattery(line)?.let(onUnsolicitedBattery)
+        val battery = LovenseProtocol.parseBattery(line)
+        if (battery != null) {
+            onUnsolicitedBattery(battery)
+        } else {
+            trace("Reply not recognised while ${current?.label() ?: "idle"}")
+        }
+    }
+
+    /** [line] answers [current], whose write Android has confirmed. */
+    private fun accept(current: InFlight, line: String) {
+        current.timeout?.cancel()
+        inFlight = null
+        noteAck(current)
+        when (current.kind) {
+            Kind.STOP -> {
+                stopAcked[current.part] = true
+                stopWrites[current.part].channels.forEach { confirmed[it] = 0 }
+                advanceStop()
+            }
+            Kind.QUERY -> completeActiveQuery(line)
+            Kind.LEVEL -> {
+                val w = current.write!!
+                w.channels.forEachIndexed { i, ch -> confirmed[ch] = w.values[i] }
+            }
+        }
+        pump()
+    }
+
+    private fun InFlight.label(): String = when (kind) {
+        Kind.QUERY -> if (query == LovenseQuery.DEVICE_TYPE) "Identification request" else "Battery request"
+        Kind.LEVEL -> "Motor command"
+        Kind.STOP -> "Stop command"
     }
 
     private fun matches(current: InFlight, line: String): Boolean = when (current.kind) {
@@ -305,6 +365,7 @@ class LovenseCommandPipeline(
     private fun onReplyTimeout(current: InFlight) {
         if (inFlight !== current) return
         inFlight = null
+        trace("${current.label()}: no reply within ${replyTimeoutFor(current.kind)} ms")
         if (current.writeDone && current.kind != Kind.QUERY) ackFailures++
         when (current.kind) {
             Kind.STOP -> {
@@ -471,6 +532,9 @@ class LovenseCommandPipeline(
         const val QUERY_REPLY_TIMEOUT_MS = 500L
         const val STOP_REPLY_TIMEOUT_MS = 1_000L
         const val MAX_LINE_LENGTH = 64
+
+        /** Quiet time after which an unterminated reply is taken as complete. */
+        const val RX_IDLE_FLUSH_MS = 150L
         const val MAX_UNANSWERED_TRACKED = 3
 
         const val FAULT_UNACKNOWLEDGED = "COMMAND_UNACKNOWLEDGED"

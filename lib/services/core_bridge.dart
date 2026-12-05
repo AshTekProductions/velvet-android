@@ -85,6 +85,10 @@ abstract interface class CoreBridge {
   /// Developer diagnostics snapshot (local only, read on request).
   Future<Map<String, Object?>> diagnostics();
 
+  /// Plain-text report of the latest connection attempt, or null if none.
+  /// Kept in memory on this phone only; no address or serial number.
+  Future<String?> connectionReport();
+
   /// Stops, releases the device and deletes native files. Returns the stop confirmation if a session was running.
   Future<StopConfirmation?> releaseForWipe();
   Future<StopConfirmation?> releaseForUninstall();
@@ -219,6 +223,10 @@ class MethodChannelCoreBridge implements CoreBridge {
     await _method.invokeMethod<Object?>('diagnostics'),
     'diagnostics',
   );
+
+  @override
+  Future<String?> connectionReport() =>
+      _method.invokeMethod<String>('connectionReport');
 
   @override
   Future<StopConfirmation?> releaseForWipe() async => optionalEnumFromWire(

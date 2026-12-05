@@ -156,6 +156,7 @@ class PlatformBridge(private val activity: MainActivity) {
             when (call.method) {
                 "getState" -> core.currentState { result.success(it) }
                 "diagnostics" -> core.diagnostics { result.success(it) }
+                "connectionReport" -> core.connectionReport { result.success(it) }
                 "deviceCatalogue" -> result.success(
                     LovenseModels.ALL.map { m ->
                         mapOf(

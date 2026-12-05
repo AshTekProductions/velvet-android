@@ -15,6 +15,7 @@ import '../components/velvet_icon.dart';
 import '../components/velvet_page.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
+import 'connection_report_screen.dart';
 
 /// "Let's Connect": time-boxed discovery and explicit device selection.
 /// Scanning stops when a device is chosen or this screen closes.
@@ -54,21 +55,28 @@ class _PairingScreenState extends State<PairingScreen> {
     }
   }
 
-  /// Why the identified device can't be used, or null. Always tied to that device.
+  /// Why connecting to or identifying the chosen device stopped, or null.
+  /// Always tied to that device.
   String? _problemFor(DeviceState device) {
-    if (device.linkState != DeviceLinkState.unsupported) return null;
+    final bool refused = device.linkState == DeviceLinkState.unsupported;
+    final bool failed =
+        device.linkState == DeviceLinkState.disconnected &&
+        device.error != null;
+    if (!refused && !failed) return null;
     final CatalogueEntry? entry = _catalogue
         .where(
           (CatalogueEntry e) =>
               e.identifier != null && e.identifier == device.modelCode,
         )
         .firstOrNull;
-    return unsupportedDeviceMessage(
+    final String? message = deviceProblemMessage(
       errorCode: device.error,
       modelName: device.modelName,
       modelCode: device.modelCode,
       entry: entry,
     );
+    if (message != null || !refused) return message;
+    return "Velvet can't use this device. $noMotorCommandsMessage";
   }
 
   Future<void> _connect(DiscoveredDevice d) async {
@@ -121,8 +129,9 @@ class _PairingScreenState extends State<PairingScreen> {
                   (DiscoveredDevice d) => d.address == device.address,
                 ))
               NoticePanel(
-                title:
-                    "${device.modelName ?? device.advertisedName ?? 'This device'} can't be used",
+                title: device.linkState == DeviceLinkState.unsupported
+                    ? "${device.modelName ?? device.advertisedName ?? 'This device'} can't be used"
+                    : "Couldn't connect to ${device.advertisedName ?? 'this device'}",
                 body: problem,
                 tone: NoticeTone.warning,
               ),
@@ -153,6 +162,21 @@ class _PairingScreenState extends State<PairingScreen> {
                   problemTitle: device.modelName,
                 ),
               ),
+            if (problem != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: VelvetButton(
+                  key: const ValueKey<String>('open-connection-report'),
+                  label: 'Connection report',
+                  subtitle: 'Each step of this attempt, to copy',
+                  icon: VelvetIcons.info,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ConnectionReportScreen(),
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(height: 10),
             if (!scanning && !device.isReady)
               VelvetButton(
@@ -178,7 +202,7 @@ class _PairingScreenState extends State<PairingScreen> {
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                   child: Text(
                     '• Switch the device on and make sure it is charged.\n'
-                    '• Close other apps that may be connected to it.\n'
+                    '• A device that is already connected to a phone stops advertising, so it won\'t appear here until that connection ends.\n'
                     '• Keep it within a metre of the phone.\n'
                     '• Only supported models are listed. Other devices are never controlled.',
                     style: style.text.body,

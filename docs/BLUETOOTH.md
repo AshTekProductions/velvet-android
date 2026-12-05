@@ -113,7 +113,47 @@ Velvet uses a deliberately small subset of the protocol:
 
 Service and characteristic UUIDs, and model identifiers, come from Buttplug.io's `lovense.yml` (BSD-3-Clause; the licence ships in the app under About › Licences).
 
-**No output command is ever sent until the device has answered `DeviceType;` with a supported model.** Unknown or unsupported hardware is disconnected without receiving any command. Being able to connect over Bluetooth is not treated as being controllable.
+**No output command is ever sent until the device has answered `DeviceType;` with a supported model.** Unknown or unsupported hardware is disconnected without receiving any motor command; it has only been sent identification requests. Being able to connect over Bluetooth is not treated as being controllable.
+
+**Reply handling (since the Edge identification investigation, December 2026).**
+- **Replies before the write callback.** A reply that arrives before Android reports its write as complete is kept, then used once the write is confirmed. The next write still waits for the confirmation. Before this, such a reply was dropped. On a device that answers before Android delivers the write callback, every `DeviceType;` would then time out, and every `OK;` would be lost.
+- **Missing terminator.** A reply with no `;` terminator is taken as complete after 150 ms of silence. NUL padding and CR/LF are ignored.
+- **Write type.** Writes use "write without response" when the characteristic offers it, as Buttplug does for every Lovense write. Otherwise they use "write with response".
+
+None of these fixes is confirmed on physical hardware yet.
+
+### Connection stages and error codes
+
+| Code | Stage | What was sent |
+|---|---|---|
+| `CONNECT_FAILED` | Android reported the connection failed (GATT status in the report) | Nothing |
+| `CONNECT_TIMEOUT` | No connection within 20 s | Nothing |
+| `DISCOVERY_FAILED` | Service discovery could not start or failed | Nothing |
+| `NO_KNOWN_SERVICE` | No Lovense service among those offered | Nothing |
+| `MISSING_CHARACTERISTIC` | The Lovense service lacks its TX, its RX or the RX notification descriptor | Nothing |
+| `NOTIFY_FAILED` | Enabling notifications failed | Nothing |
+| `DISCONNECTED_DURING_SETUP` / `SETUP_TIMEOUT` | The link dropped, or setup did not finish in 20 s, after connecting | No motor commands |
+| `IDENTIFY_WRITE_FAILED` | No identification request was confirmed written | No motor commands |
+| `IDENTIFY_NO_REPLY` | Requests were written; no notification came back | Identification requests only |
+| `IDENTIFY_MALFORMED` | Notifications came back but no model could be read | Identification requests only |
+| `MODEL_UNKNOWN` / `MODEL_NOT_SUPPORTED` / `MODEL_FIRMWARE_UNSUPPORTED` | Identified, but not controllable | Identification requests only |
+
+### Connection report
+
+Pairing › Connection report (shown with any connection failure), and Settings › Developer diagnostics › Connection report.
+
+The report shows a plain-text record of the latest attempt:
+- the Velvet, Android and phone model;
+- connection state changes with GATT status codes;
+- every discovered service and characteristic, with its properties and descriptors;
+- the chosen write type and notification setup;
+- each identification request and raw reply, with write callbacks;
+- timeouts, the parsed model code and firmware;
+- the result, and whether any motor command was sent.
+
+It is held in memory only, and is not written to disk or sent anywhere. The person can copy it.
+
+The device address is never included. Long hexadecimal runs in replies (the serial number in the `DeviceType` reply) and anything shaped like a Bluetooth address are replaced before they are stored. Once a device is ready, routine motor commands and their `OK;` replies are counted rather than logged. The log is capped at 250 events.
 
 ## Evaluation of Buttplug.io
 

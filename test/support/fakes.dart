@@ -40,6 +40,7 @@ class FakeCoreBridge implements CoreBridge {
     'absoluteMaxSessionMs': 3600000,
   };
   int diagnosticsCalls = 0;
+  String? connectionReportReply;
   StopConfirmation? releaseResult;
   bool interrupted = false;
 
@@ -131,6 +132,9 @@ class FakeCoreBridge implements CoreBridge {
 
   @override
   Future<List<CatalogueEntry>> deviceCatalogue() async => catalogue;
+
+  @override
+  Future<String?> connectionReport() async => connectionReportReply;
 
   @override
   Future<Map<String, Object?>> diagnostics() async {
