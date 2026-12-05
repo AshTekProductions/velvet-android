@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  STAGING BUILD ONLY (emulator end-to-end updater tests; never distributed).
+  Still HTTPS-only with full certificate validation; additionally trusts the
+  local test server's own certificate, nothing else.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/staging_tls_cert" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

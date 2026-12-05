@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Velvet is always dark: no white flash on launch. -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:statusBarColor">#FF090406</item>
+        <item name="android:navigationBarColor">#FF090406</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/velvet_background</item>
+        <item name="android:statusBarColor">#FF090406</item>
+        <item name="android:navigationBarColor">#FF090406</item>
+    </style>
+</resources>

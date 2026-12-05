@@ -1,0 +1,200 @@
+import 'package:sqlite3/sqlite3.dart';
+
+/// Raised when the database exists but cannot be opened (wrong or lost key,
+/// or a damaged file). Velvet never deletes data in response; the user decides.
+class DatabaseUnavailableException implements Exception {
+  const DatabaseUnavailableException(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'DatabaseUnavailableException($reason)';
+}
+
+typedef Migration = void Function(Database db);
+
+/// Encrypted, versioned SQLite database (SQLite3MultipleCiphers).
+///
+/// Schema changes are append-only [migrations]; each runs in its own
+/// transaction together with the `user_version` bump, so an interrupted
+/// upgrade leaves the previous version intact.
+class VelvetDatabase {
+  VelvetDatabase._(this.db);
+
+  final Database db;
+
+  static const int schemaVersion = 2;
+
+  /// Opens (creating if needed) the database at [path], keyed with [hexKey]
+  /// (64 hex chars). Pass null only in tests that use plain SQLite.
+  static VelvetDatabase open(
+    String path, {
+    required String? hexKey,
+    List<Migration> migrations = defaultMigrations,
+  }) {
+    final Database db = sqlite3.open(path);
+    try {
+      if (hexKey != null) {
+        if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(hexKey)) {
+          throw const DatabaseUnavailableException('invalid-key-format');
+        }
+        db.execute("PRAGMA hexkey = '$hexKey';");
+      }
+      // Fails here if the key is wrong or the file is not a database.
+      db.select('SELECT count(*) FROM sqlite_master;');
+    } on SqliteException {
+      db.close();
+      throw const DatabaseUnavailableException('cannot-decrypt');
+    } on DatabaseUnavailableException {
+      db.close();
+      rethrow;
+    }
+    db.execute('PRAGMA foreign_keys = ON;');
+    db.execute('PRAGMA journal_mode = WAL;');
+    db.execute('PRAGMA synchronous = NORMAL;');
+    final VelvetDatabase velvet = VelvetDatabase._(db);
+    velvet._migrate(migrations);
+    return velvet;
+  }
+
+  /// For tests: an in-memory database.
+  static VelvetDatabase inMemory({
+    List<Migration> migrations = defaultMigrations,
+  }) {
+    final VelvetDatabase velvet = VelvetDatabase._(sqlite3.openInMemory());
+    velvet.db.execute('PRAGMA foreign_keys = ON;');
+    velvet._migrate(migrations);
+    return velvet;
+  }
+
+  int get version => db.userVersion;
+
+  void _migrate(List<Migration> migrations) {
+    final int current = db.userVersion;
+    if (current > migrations.length) {
+      // Written by a newer Velvet. Refuse rather than risk damaging it.
+      throw const DatabaseUnavailableException('newer-schema');
+    }
+    for (int v = current; v < migrations.length; v++) {
+      transaction(() {
+        migrations[v](db);
+        db.userVersion = v + 1;
+      });
+    }
+  }
+
+  /// Runs [body] atomically. Any exception rolls back every change made in it.
+  T transaction<T>(T Function() body) {
+    db.execute('BEGIN IMMEDIATE;');
+    try {
+      final T result = body();
+      db.execute('COMMIT;');
+      return result;
+    } catch (_) {
+      db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  void close() => db.close();
+}
+
+/// v1: settings, sessions, feedback, devices.
+void _migrationV1(Database db) {
+  db.execute('''
+    CREATE TABLE settings (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+  ''');
+  db.execute('''
+    CREATE TABLE sessions (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      duration_ms INTEGER NOT NULL,
+      duration_approximate INTEGER NOT NULL DEFAULT 0,
+      stop_reason TEXT NOT NULL,
+      stop_confirmation TEXT NOT NULL,
+      spec_json TEXT,
+      device_model TEXT,
+      peak_percent INTEGER NOT NULL,
+      average_percent INTEGER NOT NULL,
+      samples BLOB NOT NULL,
+      sample_interval_ms INTEGER NOT NULL,
+      rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+      liked INTEGER CHECK (liked IN (-1, 1)),
+      notes TEXT,
+      favourite INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+  ''');
+  db.execute('CREATE INDEX idx_sessions_started ON sessions(started_at);');
+  db.execute('''
+    CREATE TABLE feedback_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+      created_at INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      style TEXT NOT NULL,
+      waveform TEXT NOT NULL,
+      flow TEXT NOT NULL,
+      rating INTEGER
+    ) STRICT;
+  ''');
+  db.execute('''
+    CREATE TABLE devices (
+      address TEXT PRIMARY KEY NOT NULL,
+      advertised_name TEXT,
+      model_name TEXT,
+      protocol TEXT NOT NULL,
+      last_connected_at INTEGER NOT NULL
+    ) STRICT;
+  ''');
+}
+
+/// v2: optional personal profiles. Existing sessions and feedback are
+/// assigned to a default profile so nothing is lost.
+void _migrationV2(Database db) {
+  db.execute('''
+    CREATE TABLE profiles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      emblem TEXT,
+      colour TEXT NOT NULL,
+      preferences_json TEXT NOT NULL,
+      boundaries_json TEXT NOT NULL,
+      minimal_view INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+  ''');
+  final int now = DateTime.now().millisecondsSinceEpoch;
+  db.execute(
+    '''INSERT INTO profiles (id, name, emblem, colour, preferences_json,
+         boundaries_json, minimal_view, created_at, updated_at)
+       VALUES (1, 'Velvet', 'moon', 'crimson', ?, '{}', 0, ?, ?);''',
+    <Object?>[_defaultPreferencesJson, now, now],
+  );
+  db.execute(
+    'ALTER TABLE sessions ADD COLUMN profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL;',
+  );
+  db.execute(
+    'ALTER TABLE feedback_events ADD COLUMN profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE;',
+  );
+  db.execute('UPDATE sessions SET profile_id = 1;');
+  db.execute('UPDATE feedback_events SET profile_id = 1;');
+  db.execute(
+    'CREATE INDEX idx_feedback_profile ON feedback_events(profile_id, created_at);',
+  );
+  db.execute('CREATE INDEX idx_sessions_profile ON sessions(profile_id);');
+}
+
+const String _defaultPreferencesJson =
+    '{"style":"slowBuild","waveform":"fluctuating","flow":"wave",'
+    '"mode":"adaptive","startingIntensityPercent":60}';
+
+const List<Migration> defaultMigrations = <Migration>[
+  _migrationV1,
+  _migrationV2,
+];

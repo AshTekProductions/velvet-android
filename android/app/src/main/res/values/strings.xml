@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Velvet</string>
+
+    <string name="channel_session">Active session</string>
+    <string name="channel_session_description">Shown while a session is running, with a stop button.</string>
+    <string name="channel_aftercare">Aftercare</string>
+    <string name="channel_aftercare_description">Gentle messages when a session ends automatically.</string>
+    <string name="channel_reminders">Gentle reminders</string>
+    <string name="channel_reminders_description">Optional break reminders during a session.</string>
+
+    <string name="session_title">Velvet</string>
+    <string name="session_text">Connected device · session active</string>
+    <string name="session_public_text">Session active</string>
+    <string name="action_open">Open Velvet</string>
+    <string name="action_stop">Stop session</string>
+
+    <string name="aftercare_battery_title">Time for a little break 🖤</string>
+    <string name="aftercare_battery_body">Your session has ended because your phone battery is running low. Now is a good time to charge your phone, drink some water, have a snack and take care of yourself.</string>
+    <string name="aftercare_time_title">Time to look after yourself 🖤</string>
+    <string name="aftercare_time_body">You\'ve reached your session time limit. Take some time to relax, drink some water, have a snack and check in with how you\'re feeling. There\'s no rush.</string>
+    <string name="aftercare_daily_body">You\'ve reached the daily limit you set for yourself. Take some time to relax, drink some water and check in with how you\'re feeling. There\'s no rush.</string>
+    <string name="ended_title">Session ended</string>
+    <string name="ended_connection_body">The connection to your device was lost, so your session has ended.</string>
+    <string name="ended_generic_body">Your session has ended.</string>
+    <string name="unconfirmed_suffix">Velvet couldn\'t confirm that your device has stopped. Please switch it off manually.</string>
+    <string name="public_ended_text">Session ended</string>
+
+    <string name="reminder_title">A gentle check-in 🖤</string>
+    <string name="reminder_body">How are you feeling? Pause whenever you like, sip some water and listen to your body.</string>
+</resources>

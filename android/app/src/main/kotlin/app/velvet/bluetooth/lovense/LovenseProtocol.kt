@@ -1,0 +1,112 @@
+package app.velvet.bluetooth.lovense
+
+/**
+ * Lovense BLE protocol definitions.
+ *
+ * Service/characteristic UUIDs and model identifiers are taken from the
+ * Buttplug.io device configuration (BSD-3-Clause, Nonpolynomial Labs LLC),
+ * crates/buttplug_server_device_config/device-config/protocols/lovense.yml.
+ *
+ * Commands are ASCII terminated by ';'. Velvet uses only:
+ *  - "DeviceType;"  identify model, reply e.g. "S:11:0082059AD3BD;"
+ *  - "Battery;"     reply e.g. "85;" (or "s85;" while running)
+ *  - "Vibrate:N;"   N in 0..20, reply "OK;"
+ *
+ * Only single-vibrator models are enabled. Multi-motor, rotating, pump and
+ * machine models are deliberately unsupported until verified on hardware.
+ */
+object LovenseProtocol {
+    const val PROTOCOL_ID = "lovense"
+    const val MAX_VIBRATE_STEP = 20
+
+    val DEVICE_TYPE_QUERY: ByteArray = "DeviceType;".toByteArray(Charsets.US_ASCII)
+    val BATTERY_QUERY: ByteArray = "Battery;".toByteArray(Charsets.US_ASCII)
+    val STOP_COMMAND: ByteArray = vibrate(0)
+
+    /** Advertised-name prefixes used by Lovense devices. */
+    val NAME_PREFIXES = listOf("LVS-", "LOVE-")
+
+    /** Bluetooth SIG company identifier listed for Lovense advertisements. */
+    const val MANUFACTURER_ID = 620
+
+    data class ServiceUuids(val service: String, val tx: String, val rx: String)
+
+    /** Known Lovense services. tx = write, rx = notify. */
+    val SERVICES: List<ServiceUuids> = buildList {
+        add(ServiceUuids(sig("fff0"), sig("fff2"), sig("fff1")))
+        add(
+            ServiceUuids(
+                "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+                "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+                "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+            ),
+        )
+        val prefixed0024 = listOf("5030", "5a30")
+        val prefixed0023 = listOf(
+            "5730", "5030", "5330", "5a30", "4f30", "4230", "4330", "4c30", "4c41", "5630", "5830",
+            "5230", "4630", "4a30", "4544", "4542", "5430", "4549", "4e30", "4541", "5130", "4546",
+            "454c", "5530", "5344", "4830", "4653", "4241", "4341", "4f43", "455a", "5744", "414e",
+            "5a41", "4342", "5142",
+        )
+        prefixed0024.forEach { add(lovenseService(it, "0001", "0024")) }
+        prefixed0023.forEach { add(lovenseService(it, "0001", "0023")) }
+        // One model family uses an "0011" base.
+        add(lovenseService("5030", "0011", "0023"))
+    }
+
+    /** Supported single-vibrator models: DeviceType identifier -> display name. */
+    val SUPPORTED_MODELS: Map<String, String> = mapOf(
+        "L" to "Lovense Ambi",
+        "S" to "Lovense Lush",
+        "Z" to "Lovense Hush",
+        "W" to "Lovense Domi",
+        "O" to "Lovense Osci",
+        "V" to "Lovense Mission",
+        "CA" to "Lovense Mission 2",
+        "X" to "Lovense Ferri",
+        "R" to "Lovense Diamo",
+        "ED" to "Lovense Gush",
+        "EZ" to "Lovense Gush 2",
+        "T" to "Lovense Calor",
+        "Q" to "Lovense Tenera",
+        "SD" to "Lovense Vulse",
+    )
+
+    fun vibrate(step: Int): ByteArray {
+        require(step in 0..MAX_VIBRATE_STEP) { "step out of range" }
+        return "Vibrate:$step;".toByteArray(Charsets.US_ASCII)
+    }
+
+    fun isAdvertisedName(name: String?): Boolean =
+        name != null && NAME_PREFIXES.any { name.startsWith(it) }
+
+    fun isKnownService(uuid: String): Boolean = SERVICES.any { it.service.equals(uuid, ignoreCase = true) }
+
+    data class DeviceType(val identifier: String, val firmware: Int?)
+
+    /** Parse a DeviceType reply such as "S:11:0082059AD3BD". Returns null if malformed. */
+    fun parseDeviceType(line: String): DeviceType? {
+        val parts = line.trim().split(':')
+        if (parts.size < 2) return null
+        val id = parts[0]
+        if (id.isEmpty() || id.length > 6 || !id.all { it.isLetterOrDigit() }) return null
+        return DeviceType(id, parts[1].toIntOrNull())
+    }
+
+    /** Parse a battery reply such as "85" or "s85". Returns null if not a battery reply. */
+    fun parseBattery(line: String): Int? {
+        val body = line.trim().removePrefix("s")
+        if (body.isEmpty() || body.length > 3 || !body.all { it.isDigit() }) return null
+        return body.toInt().takeIf { it in 0..100 }
+    }
+
+    fun isOk(line: String): Boolean = line.trim() == "OK"
+
+    private fun sig(short: String) = "0000$short-0000-1000-8000-00805f9b34fb"
+
+    private fun lovenseService(prefix: String, base: String, family: String): ServiceUuids {
+        val baseValue = base.toInt(16)
+        fun uuid(offset: Int) = "%s%04x-%s-4bd4-bbd5-a6920e4c5653".format(prefix, baseValue + offset, family)
+        return ServiceUuids(uuid(0), uuid(1), uuid(2))
+    }
+}

@@ -1,0 +1,233 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/json_read.dart';
+import 'pattern_spec.dart';
+
+/// Mirrors native `SessionPhase`.
+enum SessionPhase { idle, active, stopping, stopped, stopUnconfirmed, faulted }
+
+/// Mirrors native `StopReason`. Never treated as preference feedback.
+enum StopReason {
+  emergencyStop,
+  notificationStop,
+  profileChange,
+  wellbeingStop,
+  timeLimit,
+  dailyLimit,
+  phoneBatteryLow,
+  connectionLost,
+  deviceError,
+  serviceUnavailable,
+  appTerminated,
+  dataWipe,
+  uninstall,
+}
+
+/// What Velvet actually knows after asking the device to stop.
+enum StopConfirmation { acknowledged, commandSent, unconfirmed }
+
+/// Mirrors native `DeviceLinkState`.
+enum DeviceLinkState {
+  disconnected,
+  connecting,
+  identifying,
+  ready,
+  unsupported,
+}
+
+/// Mirrors native `StartRefusal`.
+enum StartRefusal {
+  alreadyActive,
+  deviceNotReady,
+  phoneBatteryLow,
+  phoneBatteryUnknown,
+  dailyLimitReached,
+  invalidLimits,
+  stopInProgress,
+  updateInProgress,
+}
+
+/// Verified capabilities of the connected device. Unsupported features are absent.
+@immutable
+class DeviceCapabilities {
+  const DeviceCapabilities({
+    required this.maxIntensityStep,
+    required this.reportsBattery,
+    required this.acknowledgesCommands,
+    required this.verifiedDeviceSideTimeout,
+    required this.safetyValidated,
+  });
+
+  final int maxIntensityStep;
+  final bool reportsBattery;
+  final bool acknowledgesCommands;
+  final bool verifiedDeviceSideTimeout;
+  final bool safetyValidated;
+
+  static DeviceCapabilities fromWire(JsonMap m) => DeviceCapabilities(
+    maxIntensityStep: m.readInt('maxIntensityStep', min: 1, max: 1000),
+    reportsBattery: m.readBool('reportsBattery'),
+    acknowledgesCommands: m.readBool('acknowledgesCommands'),
+    verifiedDeviceSideTimeout: m.readBool('verifiedDeviceSideTimeout'),
+    safetyValidated: m.readBool('safetyValidated'),
+  );
+}
+
+@immutable
+class DeviceState {
+  const DeviceState({
+    required this.linkState,
+    this.address,
+    this.advertisedName,
+    this.modelCode,
+    this.modelName,
+    this.batteryPercent,
+    this.capabilities,
+    this.error,
+  });
+
+  static const DeviceState none = DeviceState(
+    linkState: DeviceLinkState.disconnected,
+  );
+
+  final DeviceLinkState linkState;
+  final String? address;
+  final String? advertisedName;
+  final String? modelCode;
+  final String? modelName;
+  final int? batteryPercent;
+  final DeviceCapabilities? capabilities;
+  final String? error;
+
+  bool get isReady =>
+      linkState == DeviceLinkState.ready && capabilities != null;
+
+  /// Name to show the user: identified model, else advertised name.
+  String get displayName => modelName ?? advertisedName ?? 'Device';
+
+  static DeviceState fromWire(JsonMap m) => DeviceState(
+    linkState: enumFromWire(
+      m.readString('linkState'),
+      DeviceLinkState.values,
+      'linkState',
+    ),
+    address: m.readOptionalString('address', maxLength: 32),
+    advertisedName: m.readOptionalString('advertisedName', maxLength: 128),
+    modelCode: m.readOptionalString('modelCode', maxLength: 16),
+    modelName: m.readOptionalString('modelName', maxLength: 128),
+    batteryPercent: m.readOptionalInt('batteryPercent', min: 0, max: 100),
+    capabilities: m['capabilities'] == null
+        ? null
+        : DeviceCapabilities.fromWire(m.readMap('capabilities')),
+    error: m.readOptionalString('error', maxLength: 64),
+  );
+}
+
+/// Snapshot of the native session runtime.
+@immutable
+class SessionSnapshot {
+  const SessionSnapshot({
+    required this.phase,
+    required this.elapsed,
+    required this.effectiveLimit,
+    required this.currentPercent,
+    required this.capPercent,
+    required this.breakReminderCount,
+    this.sessionId,
+    this.sessionName,
+    this.startedAt,
+    this.spec,
+    this.stopReason,
+    this.stopConfirmation,
+  });
+
+  static const SessionSnapshot idle = SessionSnapshot(
+    phase: SessionPhase.idle,
+    elapsed: Duration.zero,
+    effectiveLimit: Duration.zero,
+    currentPercent: 0,
+    capPercent: 0,
+    breakReminderCount: 0,
+  );
+
+  final SessionPhase phase;
+  final String? sessionId;
+  final String? sessionName;
+  final DateTime? startedAt;
+
+  /// Elapsed at the moment the snapshot was taken (monotonic, from native).
+  final Duration elapsed;
+  final Duration effectiveLimit;
+  final PatternSpec? spec;
+  final int currentPercent;
+  final int capPercent;
+  final StopReason? stopReason;
+  final StopConfirmation? stopConfirmation;
+  final int breakReminderCount;
+
+  bool get isActive => phase == SessionPhase.active;
+
+  bool get isEnded =>
+      phase == SessionPhase.stopped ||
+      phase == SessionPhase.stopUnconfirmed ||
+      phase == SessionPhase.faulted;
+
+  static SessionSnapshot fromWire(JsonMap m) {
+    final int? startedMs = m.readOptionalInt('startedAtWallMs', min: 0);
+    return SessionSnapshot(
+      phase: enumFromWire(m.readString('phase'), SessionPhase.values, 'phase'),
+      sessionId: m.readOptionalString('sessionId', maxLength: 64),
+      sessionName: m.readOptionalString('sessionName', maxLength: 64),
+      startedAt: startedMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(startedMs),
+      elapsed: Duration(milliseconds: m.readInt('elapsedMs', min: 0)),
+      effectiveLimit: Duration(
+        milliseconds: m.readInt('effectiveLimitMs', min: 0),
+      ),
+      spec: m['spec'] == null ? null : PatternSpec.fromWire(m.readMap('spec')),
+      currentPercent: m.readInt('currentPercent', min: 0, max: 100),
+      capPercent: m.readInt('capPercent', min: 0, max: 100),
+      stopReason: optionalEnumFromWire(
+        m['stopReason'],
+        StopReason.values,
+        'stopReason',
+      ),
+      stopConfirmation: optionalEnumFromWire(
+        m['stopConfirmation'],
+        StopConfirmation.values,
+        'stopConfirmation',
+      ),
+      breakReminderCount: m.readInt('breakReminderCount', min: 0),
+    );
+  }
+}
+
+/// Combined state pushed from the native core.
+@immutable
+class CoreState {
+  const CoreState({
+    required this.session,
+    required this.device,
+    required this.phoneBatteryPercent,
+  });
+
+  static const CoreState initial = CoreState(
+    session: SessionSnapshot.idle,
+    device: DeviceState.none,
+    phoneBatteryPercent: null,
+  );
+
+  final SessionSnapshot session;
+  final DeviceState device;
+  final int? phoneBatteryPercent;
+
+  static CoreState fromWire(Object? raw) {
+    final JsonMap m = asJsonMap(raw, 'state');
+    return CoreState(
+      session: SessionSnapshot.fromWire(m.readMap('session')),
+      device: DeviceState.fromWire(m.readMap('device')),
+      phoneBatteryPercent: m.readOptionalInt('phoneBattery', min: 0, max: 100),
+    );
+  }
+}

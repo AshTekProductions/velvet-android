@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Ornate session ring for the Home screen. Original artwork. -->
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F4E3E5"/>
+      <stop offset="0.45" stop-color="#B8878F"/>
+      <stop offset="0.7" stop-color="#E4C9CB"/>
+      <stop offset="1" stop-color="#6E4148"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#metal)">
+    <circle cx="200" cy="200" r="168" stroke-width="7"/>
+    <circle cx="200" cy="200" r="178" stroke-width="1.5"/>
+    <circle cx="200" cy="200" r="156" stroke-width="1.5"/>
+    <circle cx="200" cy="200" r="150" stroke-width="0.8" opacity="0.6"/>
+  </g>
+  <g fill="#E4C9CB" opacity="0.9">
+    <circle cx="200" cy="32" r="3"/><circle cx="200" cy="368" r="3"/>
+    <circle cx="32" cy="200" r="3"/><circle cx="368" cy="200" r="3"/>
+    <circle cx="81" cy="81" r="2.2"/><circle cx="319" cy="81" r="2.2"/>
+    <circle cx="81" cy="319" r="2.2"/><circle cx="319" cy="319" r="2.2"/>
+  </g>
+  <g fill="url(#metal)" stroke="#2A1216" stroke-width="0.8">
+    <path d="M200 0l9 26h-18zM200 400l9-26h-18zM0 200l26 9v-18zM400 200l-26 9v-18z"/>
+    <path d="M188 30l12-12 12 12-12 10zM188 370l12 12 12-12-12-10zM30 188l-12 12 12 12 10-12zM370 188l12 12-12 12-10-12z"/>
+    <path d="M70 70l16 6-10 10zM330 70l-16 6 10 10zM70 330l16-6-10-10zM330 330l-16-6 10-10z"/>
+  </g>
+  <g stroke="#E4C9CB" stroke-width="1" opacity="0.75">
+    <path d="M120 58q-18 12-28 30M280 58q18 12 28 30M120 342q-18-12-28-30M280 342q18-12 28-30"/>
+    <path d="M150 40q-10 2-18 8M250 40q10 2 18 8M150 360q-10-2-18-8M250 360q10-2 18-8"/>
+  </g>
+  <g stroke="url(#metal)" stroke-width="2.5">
+    <rect x="178" y="352" width="44" height="34" rx="3"/>
+    <path d="M186 360l28 18M214 360l-28 18"/>
+  </g>
+</svg>

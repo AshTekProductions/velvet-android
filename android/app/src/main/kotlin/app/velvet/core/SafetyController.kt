@@ -1,0 +1,102 @@
+package app.velvet.core
+
+import kotlin.math.floor
+import kotlin.math.min
+
+/**
+ * Independent safety rules. Pure and stateless so it can be reasoned about and
+ * tested in isolation. It has no knowledge of the UI, preferences, learning,
+ * persona or history: callers pass in facts and receive decisions.
+ *
+ * Every output level produced anywhere in Velvet passes through [clampLevel]
+ * before it can reach a device adapter.
+ */
+object SafetyController {
+    /** Hard maximum continuous session duration: 60 minutes. Not configurable. */
+    const val ABSOLUTE_MAX_SESSION_MS: Long = 60L * 60L * 1000L
+
+    /** Sessions end, and cannot start, at or below this phone battery percentage. */
+    const val LOW_BATTERY_PERCENT: Int = 15
+
+    /** Shortest session limit a user may configure. */
+    const val MIN_SESSION_LIMIT_MS: Long = 60L * 1000L
+
+    /** Shortest break-reminder interval accepted. */
+    const val MIN_BREAK_REMINDER_MS: Long = 5L * 60L * 1000L
+
+    fun validate(limits: SessionLimits): Boolean =
+        limits.sessionLimitMs in MIN_SESSION_LIMIT_MS..ABSOLUTE_MAX_SESSION_MS &&
+            limits.intensityCap in 0.0..1.0 &&
+            (limits.dailyRemainingMs == null || limits.dailyRemainingMs >= 0) &&
+            (limits.breakReminderIntervalMs == null || limits.breakReminderIntervalMs >= MIN_BREAK_REMINDER_MS)
+
+    fun isPhoneBatteryTooLow(percent: Int): Boolean = percent <= LOW_BATTERY_PERCENT
+
+    /** Decide whether a new session may start. Order matters: the most important refusal wins. */
+    fun checkStart(
+        limits: SessionLimits,
+        phoneBatteryPercent: Int?,
+        deviceReady: Boolean,
+    ): StartRefusal? = when {
+        !validate(limits) -> StartRefusal.INVALID_LIMITS
+        phoneBatteryPercent == null -> StartRefusal.PHONE_BATTERY_UNKNOWN
+        isPhoneBatteryTooLow(phoneBatteryPercent) -> StartRefusal.PHONE_BATTERY_LOW
+        limits.dailyRemainingMs != null && limits.dailyRemainingMs < MIN_SESSION_LIMIT_MS ->
+            StartRefusal.DAILY_LIMIT_REACHED
+        !deviceReady -> StartRefusal.DEVICE_NOT_READY
+        else -> null
+    }
+
+    /** The limit actually enforced: the shortest of the hard cap, user limit and daily allowance. */
+    fun effectiveLimitMs(limits: SessionLimits): Long {
+        var limit = min(limits.sessionLimitMs, ABSOLUTE_MAX_SESSION_MS)
+        limits.dailyRemainingMs?.let { limit = min(limit, it) }
+        return limit
+    }
+
+    /** Which limit the effective limit came from, so the stop reason is accurate. */
+    fun limitReason(limits: SessionLimits): StopReason {
+        val daily = limits.dailyRemainingMs
+        return if (daily != null && daily < min(limits.sessionLimitMs, ABSOLUTE_MAX_SESSION_MS)) {
+            StopReason.DAILY_LIMIT
+        } else {
+            StopReason.TIME_LIMIT
+        }
+    }
+
+    /**
+     * Merge limits changed during an active session. The session duration can
+     * only be shortened mid-session (lengthening takes effect next session);
+     * the daily allowance is fixed at start; the intensity cap follows the user.
+     */
+    fun mergeMidSession(current: SessionLimits, requested: SessionLimits): SessionLimits {
+        if (!validate(requested)) return current
+        return current.copy(
+            sessionLimitMs = min(current.sessionLimitMs, requested.sessionLimitMs),
+            intensityCap = requested.intensityCap,
+            breakReminderIntervalMs = requested.breakReminderIntervalMs,
+        )
+    }
+
+    /**
+     * Convert a requested level (0..1) into a device step, applying the user's
+     * cap and the device's maximum step. NaN or out-of-range input yields 0.
+     */
+    fun clampLevel(requested: Double, intensityCap: Double, deviceMaxStep: Int): Int {
+        if (deviceMaxStep <= 0 || requested.isNaN() || intensityCap.isNaN()) return 0
+        val cap = intensityCap.coerceIn(0.0, 1.0)
+        val level = requested.coerceIn(0.0, 1.0)
+        val capped = min(level, cap)
+        // Floor so rounding can never exceed the cap.
+        val step = floor(capped * deviceMaxStep + 1e-9).toInt()
+        val capStep = floor(cap * deviceMaxStep + 1e-9).toInt()
+        return step.coerceIn(0, capStep)
+    }
+
+    /** Check made on every tick. Returns the reason to stop, or null to continue. */
+    fun evaluateTick(elapsedMs: Long, limits: SessionLimits, phoneBatteryPercent: Int?): StopReason? = when {
+        phoneBatteryPercent != null && isPhoneBatteryTooLow(phoneBatteryPercent) -> StopReason.PHONE_BATTERY_LOW
+        elapsedMs >= effectiveLimitMs(limits) -> limitReason(limits)
+        else -> null
+    }
+}

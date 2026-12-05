@@ -1,0 +1,56 @@
+import 'package:flutter/foundation.dart';
+
+/// One release's "What's new" notes, shown once after updating.
+@immutable
+class ChangelogEntry {
+  const ChangelogEntry({
+    required this.versionName,
+    required this.versionCode,
+    required this.changes,
+  });
+
+  final String versionName;
+
+  /// Must match the `+N` build number in pubspec.yaml for this release.
+  final int versionCode;
+  final List<String> changes;
+}
+
+/// Newest first. Add an entry for every release that has user-visible
+/// changes; the first entry is the one shown after an update.
+const List<ChangelogEntry> changelog = <ChangelogEntry>[
+  ChangelogEntry(
+    versionName: '1.1.1',
+    versionCode: 3,
+    changes: <String>[
+      'Landscape works properly: every screen has a dedicated sideways layout, '
+          'with navigation down the side and decorations scaled to fit. Turning '
+          'your phone never interrupts a session, and Pineapples stays in view.',
+      'Optional software updates. Velvet is still offline by default and every '
+          'time it starts. If you choose, Settings › Internet access & updates can '
+          'check the official Velvet releases on GitHub. Updates are verified '
+          'before Android asks you to install them, and your data is kept.',
+      'Velvet never uploads your profiles, preferences, devices or history. '
+          'GitHub only sees ordinary connection details, such as your IP address, '
+          'when you check.',
+      'Larger text no longer makes the Pineapples label wrap.',
+    ],
+  ),
+  ChangelogEntry(
+    versionName: '1.1.0',
+    versionCode: 2,
+    changes: <String>[
+      'Fixed a layout fault where the navigation bar filled the screen and '
+          'hid the Home, Archive, Preferences and Settings content.',
+      'Screens now match the approved design more closely: page titles are '
+          'centred under the crest, the Velvet title sits clear of the chains, '
+          'and preference options line up evenly.',
+      'If Velvet cannot finish starting, it now shows a recovery screen with '
+          'Try again and Pineapples instead of loading forever. Your data is '
+          'never changed by this.',
+      'If part of a screen ever fails to draw, Velvet now shows a short '
+          'message in its place instead of a blank area.',
+      'Your safety limits, encrypted data and settings are unchanged.',
+    ],
+  ),
+];

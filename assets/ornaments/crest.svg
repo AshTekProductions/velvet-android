@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 110" fill="none" stroke="#E4C9CB" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Gothic arch crest with pentagram medallion. Original artwork. -->
+  <path d="M2 100C40 100 70 78 92 50" stroke-width="1.4"/>
+  <path d="M258 100C220 100 190 78 168 50" stroke-width="1.4"/>
+  <path d="M14 108C50 104 78 88 98 64M246 108C210 104 182 88 162 64" stroke-width="0.8" opacity="0.7"/>
+  <path d="M40 98c6-14 18-22 32-24M220 98c-6-14-18-22-32-24" stroke-width="1"/>
+  <path d="M62 86c-2-8 3-14 10-14s9 7 4 9-6-3-3-4M198 86c2-8-3-14-10-14s-9 7-4 9 6-3 3-4" stroke-width="1"/>
+  <path d="M92 50l-8-6 10 1M168 50l8-6-10 1" stroke-width="1"/>
+  <circle cx="130" cy="44" r="34" stroke-width="1.6"/>
+  <circle cx="130" cy="44" r="29" stroke-width="0.8" opacity="0.8"/>
+  <path d="M130 17L145.9 65.9 104.3 35.6h51.4L114.1 65.9Z" stroke-width="1.6"/>
+  <path d="M130 10V2M130 78v8M96 44h-6M164 44h6" stroke-width="1.2"/>
+  <path d="M126 2l4-2 4 2-4 6z" fill="#E4C9CB" stroke="none"/>
+  <path d="M106 86c8 6 16 8 24 8s16-2 24-8" stroke-width="1"/>
+  <path d="M124 94l6 8 6-8" stroke-width="1"/>
+</svg>

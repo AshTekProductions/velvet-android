@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome status-bar icon: crescent moon. Neutral and discreet. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.5,2.5C9.25,2.5 5,6.75 5,12s4.25,9.5 9.5,9.5c1.7,0 3.3,-0.45 4.68,-1.24C15.6,19.6 13,16.1 13,12s2.6,-7.6 6.18,-8.26C17.8,2.95 16.2,2.5 14.5,2.5z" />
+</vector>

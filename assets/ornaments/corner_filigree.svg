@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" stroke="#E4C9CB" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Original Velvet corner filigree (top-left orientation). -->
+  <path d="M3 117V3h114" stroke-width="1.6"/>
+  <path d="M9 111V9h102" stroke-width="0.8" opacity="0.7"/>
+  <path d="M9 78C9 40 40 9 78 9" stroke-width="1.2"/>
+  <path d="M9 52c14-2 26-10 32-22s8-21 11-21" stroke-width="1"/>
+  <path d="M9 32c8 0 16-4 19-11s4-12 4-12" stroke-width="1"/>
+  <path d="M18 18c10 10 20 14 32 14M18 18c10 10 14 20 14 32" stroke-width="1"/>
+  <circle cx="18" cy="18" r="4.5" stroke-width="1.2"/>
+  <circle cx="18" cy="18" r="1.6" fill="#E4C9CB" stroke="none"/>
+  <path d="M41 30c4-3 9-3 12 1s1 9-4 9c-4 0-5-5-2-6" stroke-width="1"/>
+  <path d="M30 41c-3 4-3 9 1 12s9 1 9-4c0-4-5-5-6-2" stroke-width="1"/>
+  <path d="M78 9l6-5 2 5-2 5zM9 78l-5 6 5 2 5-2z" fill="#E4C9CB" stroke="none" opacity="0.85"/>
+  <path d="M60 15c6 1 11 5 12 11M15 60c1 6 5 11 11 12" stroke-width="0.8" opacity="0.8"/>
+  <path d="M96 9c4 3 9 3 12 0M9 96c3 4 3 9 0 12" stroke-width="0.8"/>
+</svg>

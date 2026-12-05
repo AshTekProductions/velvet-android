@@ -1,0 +1,16 @@
+{
+  "format": "velvet-release-manifest",
+  "formatVersion": 1,
+  "packageName": "app.velvet",
+  "versionName": "1.1.1",
+  "versionCode": 3,
+  "minSdk": 30,
+  "apk": {
+    "name": "Velvet_v1.1.1.apk",
+    "size": 61758195,
+    "sha256": "f14dfb6fbfe83df653e3c2fb8400d19eaad2ea9eef17ad73f008d43d007c77de"
+  },
+  "signingCertSha256": "1b1024ca779cde1ae87dddcf1b94f1aa44e43cca217333b4106f42c57396d460",
+  "releaseNotes": "Velvet 1.1.1\n\n- Landscape works properly: every screen has a dedicated sideways layout, with navigation down the side and decorations scaled to fit. Turning your phone never interrupts a session, and Pineapples stays in view.\n- Optional software updates. Velvet is still offline by default and every time it starts. If you choose, Settings > Internet access & updates can check the official Velvet releases on GitHub. Each update is verified (signed release description, checksum and Velvet's signing key) before Android asks you to install it, and your data is kept.\n- Velvet never uploads your profiles, preferences, devices or history. GitHub only sees ordinary connection details, such as your IP address, when you check.\n- Larger text no longer makes the Pineapples label wrap.",
+  "publishedAt": "2026-12-05"
+}

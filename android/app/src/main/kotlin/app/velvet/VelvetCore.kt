@@ -1,0 +1,384 @@
+package app.velvet
+
+import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
+import app.velvet.bluetooth.BleScanner
+import app.velvet.bluetooth.DeviceHub
+import app.velvet.bluetooth.DiscoveredDevice
+import app.velvet.bluetooth.ScanStatus
+import app.velvet.core.Cancellable
+import app.velvet.core.PatternSpec
+import app.velvet.core.SessionLimits
+import app.velvet.core.SessionRecord
+import app.velvet.core.SessionRuntime
+import app.velvet.core.SessionSnapshot
+import app.velvet.core.StartRequest
+import app.velvet.core.StartResult
+import app.velvet.core.StopConfirmation
+import app.velvet.core.StopReason
+import app.velvet.core.UpdateInterlock
+import app.velvet.platform.BatteryMonitor
+import app.velvet.platform.HandlerScheduler
+import app.velvet.platform.SessionCodec
+import app.velvet.platform.SessionOutbox
+import app.velvet.service.SessionNotifications
+import app.velvet.service.SessionService
+import app.velvet.update.UpdateGate
+import app.velvet.update.Updater
+import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/**
+ * Process-wide owner of the session core. Independent of the Flutter UI: the
+ * notification stop action, the service and the UI all talk to this object.
+ *
+ * Threading: all session and device state lives on the "velvet-core" thread.
+ * Public methods may be called from any thread and post work there. Results
+ * and events are delivered on the main thread.
+ */
+class VelvetCore private constructor(private val app: Context) {
+    private val coreThread = HandlerThread("velvet-core", Process.THREAD_PRIORITY_FOREGROUND).apply { start() }
+    private val scheduler = HandlerScheduler(Handler(coreThread.looper))
+    private val main = Handler(Looper.getMainLooper())
+    private val io: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "velvet-io").apply { isDaemon = true } }
+
+    val notifications = SessionNotifications(app)
+    private val outbox = SessionOutbox(app)
+    private val runtime = SessionRuntime(scheduler, { UUID.randomUUID().toString() })
+    private val hub = DeviceHub(app, scheduler, runtime) { publishState() }
+    private val scanner = BleScanner(app, scheduler, ::onScanUpdate)
+    private val battery = BatteryMonitor(app, scheduler, ::onPhoneBattery)
+
+    @Volatile private var sessionActive = false
+    @Volatile private var activeLimitMs = 0L
+    @Volatile private var activeStartedElapsed = 0L
+    @Volatile private var uiVisible = false
+    @Volatile private var stateListening = false
+
+    private var stateSink: ((Map<String, Any?>) -> Unit)? = null
+    private var scanSink: ((Map<String, Any?>) -> Unit)? = null
+    private var publishPending = false
+    private var lastPhoneBattery: Int? = null
+    private var idleDisconnect: Cancellable? = null
+    private val afterStop = mutableListOf<(SessionSnapshot) -> Unit>()
+
+    /** Guards session start against update operations (see [UpdateGate]). */
+    private val interlock = UpdateInterlock()
+
+    /** A device stop was never acknowledged; the person must switch the device off by hand. */
+    @Volatile private var manualSwitchOffPending = false
+
+    /** True if a previous process ended while a session was running. Reported once to the UI. */
+    @Volatile private var interruptedSessionRecovered: Boolean = false
+
+    init {
+        notifications.ensureChannels()
+        interruptedSessionRecovered = try {
+            outbox.recoverInterruptedSession()
+        } catch (e: java.io.IOException) {
+            false
+        } catch (e: java.security.GeneralSecurityException) {
+            false
+        }
+        // A session cut short by process death was never confirmed stopped.
+        manualSwitchOffPending = interruptedSessionRecovered
+        runtime.listener = RuntimeListener()
+    }
+
+    /** The updater's narrow, safety-preserving view of the core. Sends no device commands. */
+    val updateGate: UpdateGate = object : UpdateGate {
+        override fun sessionBusy(): Boolean = sessionActive
+
+        override fun stopUnconfirmed(): Boolean = manualSwitchOffPending
+
+        override fun acknowledgeDeviceOff() {
+            manualSwitchOffPending = false
+        }
+
+        override fun tryBeginUpdate(): Boolean = interlock.tryBeginUpdate { sessionActive }
+
+        override fun endUpdate() = interlock.endUpdate()
+    }
+
+    // ---- Queries -------------------------------------------------------------------------
+
+    fun isSessionActive(): Boolean = sessionActive
+
+    fun activeLimitMs(): Long = activeLimitMs
+
+    fun activeElapsedMs(): Long =
+        if (sessionActive) android.os.SystemClock.elapsedRealtime() - activeStartedElapsed else 0L
+
+    fun currentState(callback: (Map<String, Any?>) -> Unit) {
+        scheduler.post {
+            val state = buildState()
+            main.post { callback(state) }
+        }
+    }
+
+    // ---- Session control -----------------------------------------------------------------
+
+    /** Highest priority: runs before any other queued core work. Safe from any thread. */
+    fun requestStop(reason: StopReason) {
+        scheduler.postAtFront { runtime.stop(reason) }
+    }
+
+    fun startSession(request: StartRequest, callback: (StartResult) -> Unit) {
+        scheduler.post {
+            // Fresh reading right before the decision; no polling.
+            battery.readNow()?.let { onPhoneBattery(it) }
+            // Atomic with [UpdateGate.tryBeginUpdate]: never start while an update runs.
+            val result = interlock.startSession { runtime.start(request) }
+            main.post { callback(result) }
+        }
+    }
+
+    fun updateSpec(spec: PatternSpec) {
+        scheduler.post { runtime.updateSpec(spec) }
+    }
+
+    fun updateLimits(limits: SessionLimits) {
+        scheduler.post { runtime.updateLimits(limits) }
+    }
+
+    // ---- Devices -------------------------------------------------------------------------
+
+    fun startScan(callback: (String?) -> Unit) {
+        scheduler.post {
+            val error = scanner.start()
+            main.post { callback(error) }
+        }
+    }
+
+    fun stopScan() {
+        scheduler.post { scanner.stop() }
+    }
+
+    fun connect(address: String, name: String?, callback: (String?) -> Unit) {
+        scheduler.post {
+            scanner.stop()
+            val error = hub.connect(address, name)
+            main.post { callback(error) }
+        }
+    }
+
+    fun disconnect(callback: (String?) -> Unit) {
+        scheduler.post {
+            val error = hub.disconnect()
+            main.post { callback(error) }
+        }
+    }
+
+    // ---- Data management -----------------------------------------------------------------
+
+    fun drainOutbox(callback: (SessionOutbox.DrainResult) -> Unit) {
+        io.execute {
+            val result = outbox.drain()
+            main.post { callback(result) }
+        }
+    }
+
+    fun acknowledgeOutbox(ids: List<String>, callback: () -> Unit) {
+        io.execute {
+            outbox.acknowledge(ids)
+            main.post(callback)
+        }
+    }
+
+    fun consumeInterruptedFlag(): Boolean {
+        val value = interruptedSessionRecovered
+        interruptedSessionRecovered = false
+        return value
+    }
+
+    /**
+     * Stop any session with [reason], wait for the stop to resolve, disconnect,
+     * then report the stop confirmation (null if no session was running).
+     */
+    fun stopAndRelease(reason: StopReason, wipeNative: Boolean, callback: (StopConfirmation?) -> Unit) {
+        scheduler.postAtFront {
+            val wasBusy = runtime.isBusy
+            runtime.stop(reason)
+            whenStopped { snapshot ->
+                scanner.stop()
+                hub.forceDisconnect()
+                val confirmation = if (wasBusy) snapshot.stopConfirmation else null
+                if (wipeNative) {
+                    Updater.shutdown()
+                    io.execute {
+                        outbox.wipe()
+                        main.post { callback(confirmation) }
+                    }
+                } else {
+                    main.post { callback(confirmation) }
+                }
+            }
+        }
+    }
+
+    // ---- UI lifecycle --------------------------------------------------------------------
+
+    /** Main thread. The publish itself is confined to the core thread. */
+    fun setStateSink(sink: ((Map<String, Any?>) -> Unit)?) {
+        stateSink = sink
+        stateListening = sink != null
+        if (sink != null) scheduler.post { publishState() }
+    }
+
+    fun setScanSink(sink: ((Map<String, Any?>) -> Unit)?) {
+        scanSink = sink
+        if (sink == null) stopScan()
+    }
+
+    /** Called from the activity. Stops scanning when hidden and drops an idle link after a grace period. */
+    fun onUiVisibilityChanged(visible: Boolean) {
+        uiVisible = visible
+        scheduler.post {
+            idleDisconnect?.cancel()
+            idleDisconnect = null
+            if (visible) {
+                notifications.cancelReminder()
+                return@post
+            }
+            scanner.stop()
+            idleDisconnect = scheduler.postDelayed(IDLE_DISCONNECT_MS) {
+                if (!runtime.isBusy && !uiVisible) hub.forceDisconnect()
+            }
+        }
+    }
+
+    fun onServiceDestroyed() {
+        scheduler.postAtFront { runtime.stop(StopReason.SERVICE_UNAVAILABLE) }
+    }
+
+    // ---- Internals (core thread) ----------------------------------------------------------
+
+    private fun whenStopped(action: (SessionSnapshot) -> Unit) {
+        if (runtime.isBusy) afterStop += action else action(runtime.snapshot())
+    }
+
+    private fun onPhoneBattery(percent: Int) {
+        lastPhoneBattery = percent
+        runtime.onPhoneBattery(percent)
+        publishState()
+    }
+
+    private fun onScanUpdate(status: ScanStatus, devices: List<DiscoveredDevice>, error: String?) {
+        val map = mapOf(
+            "status" to status.name,
+            "error" to error,
+            "devices" to devices.map {
+                mapOf("address" to it.address, "name" to it.name, "rssi" to it.rssi, "protocol" to it.protocol)
+            },
+        )
+        main.post { scanSink?.invoke(map) }
+    }
+
+    private fun publishState() {
+        if (!stateListening || publishPending) return
+        publishPending = true
+        scheduler.postDelayed(PUBLISH_COALESCE_MS) {
+            publishPending = false
+            val state = buildState()
+            main.post { stateSink?.invoke(state) }
+        }
+    }
+
+    private fun buildState(): Map<String, Any?> {
+        if (!sessionActive) battery.readNow()?.let { lastPhoneBattery = it }
+        return mapOf(
+            "session" to SessionCodec.snapshotToMap(runtime.snapshot()),
+            "device" to SessionCodec.deviceToMap(hub.snapshot()),
+            "phoneBattery" to lastPhoneBattery,
+        )
+    }
+
+    private inner class RuntimeListener : SessionRuntime.Listener {
+        override fun onSnapshot(snapshot: SessionSnapshot) = publishState()
+
+        override fun onSessionStarted(snapshot: SessionSnapshot) {
+            activeLimitMs = snapshot.effectiveLimitMs
+            activeStartedElapsed = scheduler.nowElapsedMs() - snapshot.elapsedMs
+            sessionActive = true
+            battery.start()
+            hub.onSessionStarted()
+            io.execute { writeMarkerSafely(snapshot) }
+            main.post {
+                try {
+                    SessionService.start(app)
+                } catch (e: RuntimeException) {
+                    requestStop(StopReason.SERVICE_UNAVAILABLE)
+                }
+            }
+        }
+
+        override fun onSessionFinished(record: SessionRecord, snapshot: SessionSnapshot) {
+            sessionActive = false
+            battery.stop()
+            hub.onSessionEnded()
+            io.execute {
+                try {
+                    outbox.write(record)
+                    outbox.clearMarker()
+                } catch (e: java.io.IOException) {
+                    // Marker is kept, so the session is still reported (as interrupted) next launch.
+                } catch (e: java.security.GeneralSecurityException) {
+                    // As above.
+                }
+            }
+            main.post {
+                SessionService.shutdownIfRunning()
+                notifications.cancelReminder()
+                val userInitiated = record.stopReason == StopReason.EMERGENCY_STOP ||
+                    record.stopReason == StopReason.NOTIFICATION_STOP ||
+                    record.stopReason == StopReason.PROFILE_CHANGE ||
+                    record.stopReason == StopReason.WELLBEING_STOP ||
+                    record.stopReason == StopReason.DATA_WIPE ||
+                    record.stopReason == StopReason.UNINSTALL
+                val needsWarning = record.stopConfirmation != StopConfirmation.ACKNOWLEDGED
+                if (needsWarning) manualSwitchOffPending = true
+                if (!uiVisible && (!userInitiated || needsWarning)) {
+                    notifications.postSessionEnded(record.stopReason, record.stopConfirmation)
+                }
+            }
+            val actions = afterStop.toList()
+            afterStop.clear()
+            actions.forEach { it(snapshot) }
+        }
+
+        override fun onBreakReminder(count: Int) {
+            main.post { if (!uiVisible) notifications.postBreakReminder() }
+        }
+
+        override fun onCheckpoint(snapshot: SessionSnapshot) {
+            io.execute { writeMarkerSafely(snapshot) }
+        }
+    }
+
+    private fun writeMarkerSafely(snapshot: SessionSnapshot) {
+        try {
+            outbox.writeMarker(snapshot)
+        } catch (e: java.io.IOException) {
+            // Crash recovery is best effort; the live session is unaffected.
+        } catch (e: java.security.GeneralSecurityException) {
+            // As above.
+        }
+    }
+
+    companion object {
+        private const val PUBLISH_COALESCE_MS = 100L
+        private const val IDLE_DISCONNECT_MS = 2L * 60L * 1000L
+
+        @Volatile
+        private var instance: VelvetCore? = null
+
+        fun get(context: Context): VelvetCore =
+            instance ?: synchronized(this) {
+                instance ?: VelvetCore(context.applicationContext).also { instance = it }
+            }
+    }
+}

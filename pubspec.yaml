@@ -1,0 +1,64 @@
+name: velvet
+description: "Velvet - offline Bluetooth personal wellness device controller."
+publish_to: 'none'
+
+# versionName+versionCode. Increase the build number for every release APK so
+# signed updates install over the previous version and preserve user data.
+version: 1.1.1+3
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Material widgets were moved out of the Flutter SDK in 3.47.
+  material_ui: ^1.1.0
+  # Vector ornaments (pentagram, filigree, chains) rendered locally.
+  flutter_svg: ^2.5.1
+  # Embedded SQLite. Built with SQLite3MultipleCiphers (see hooks below) so the
+  # database file is encrypted at rest.
+  sqlite3: ^3.9.2
+  # Android Keystore-backed storage for the database key.
+  flutter_secure_storage: ^11.2.0
+  # Optional biometric / device credential application lock.
+  local_auth: ^3.0.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+hooks:
+  user_defines:
+    sqlite3:
+      # SQLite3MultipleCiphers (MIT). Default cipher: ChaCha20-Poly1305.
+      source: sqlite3mc
+
+flutter:
+  # Needed by a few Material internals (expansion tiles, licence page); icons are tree-shaken.
+  uses-material-design: true
+
+  assets:
+    - assets/ornaments/
+    - assets/icons/
+    - assets/licences/
+
+  shaders:
+    - assets/shaders/velvet_smoke.frag
+
+  fonts:
+    - family: UnifrakturMaguntia
+      fonts:
+        - asset: assets/fonts/UnifrakturMaguntia-Book.ttf
+    - family: PirataOne
+      fonts:
+        - asset: assets/fonts/PirataOne-Regular.ttf
+    - family: CormorantGaramond
+      fonts:
+        - asset: assets/fonts/CormorantGaramond-Variable.ttf
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-Variable.ttf

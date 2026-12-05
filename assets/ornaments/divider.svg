@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 40" fill="none" stroke="#E4C9CB" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Ornate divider, refined from the UI kit starter. -->
+  <path d="M4 20H118M202 20H316" stroke-width="1"/>
+  <path d="M30 20q30-14 60 0q-30 14-60 0M230 20q30-14 60 0q-30 14-60 0" stroke-width="0.9" opacity="0.85"/>
+  <path d="M118 20q14 0 20-8l22-10 22 10q6 8 20 8q-14 0-20 8l-22 10-22-10q-6-8-20-8z" stroke-width="1.1"/>
+  <path d="M160 8l10 12-10 12-10-12z" stroke-width="1.1"/>
+  <circle cx="160" cy="20" r="2.2" fill="#E4C9CB" stroke="none"/>
+  <circle cx="4" cy="20" r="1.6" fill="#E4C9CB" stroke="none"/>
+  <circle cx="316" cy="20" r="1.6" fill="#E4C9CB" stroke="none"/>
+</svg>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Original gothic rose. -->
+  <defs>
+    <radialGradient id="petal" cx="50%" cy="42%" r="60%">
+      <stop offset="0" stop-color="#E2304F"/>
+      <stop offset="0.55" stop-color="#9A0E2C"/>
+      <stop offset="1" stop-color="#3A0410"/>
+    </radialGradient>
+    <radialGradient id="inner" cx="50%" cy="45%" r="55%">
+      <stop offset="0" stop-color="#FF5A70"/>
+      <stop offset="1" stop-color="#7A0A22"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2B1317"/>
+      <stop offset="1" stop-color="#0E0507"/>
+    </linearGradient>
+  </defs>
+  <path d="M18 92C30 70 44 70 52 78C40 80 30 88 18 92Z" fill="url(#leaf)" stroke="#5A2A31" stroke-width="0.8"/>
+  <path d="M104 88C92 68 78 70 70 78C82 80 92 86 104 88Z" fill="url(#leaf)" stroke="#5A2A31" stroke-width="0.8"/>
+  <path d="M60 100c-26 0-40-16-38-36c2-16 14-28 38-30c24 2 36 14 38 30c2 20-12 36-38 36z" fill="url(#petal)"/>
+  <path d="M30 70c-2-16 10-30 30-30s32 14 30 30c-8-10-18-14-30-14s-22 4-30 14z" fill="#B5163A" opacity="0.9"/>
+  <path d="M38 66c0-12 10-20 22-20s22 8 22 20c-6-6-14-9-22-9s-16 3-22 9z" fill="url(#inner)"/>
+  <path d="M46 62c2-8 8-12 14-12s12 4 14 12c-4-3-9-5-14-5s-10 2-14 5z" fill="#6C0820"/>
+  <path d="M52 58c2-4 5-6 8-6s6 2 8 6c-3-1-5-2-8-2s-5 1-8 2z" fill="#FF7A8C" opacity="0.8"/>
+  <path d="M28 82c10 8 20 12 32 12s22-4 32-12" fill="none" stroke="#3A0410" stroke-width="1.2" opacity="0.8"/>
+  <path d="M60 34c-6-6-14-8-20-6M60 34c6-6 14-8 20-6" fill="none" stroke="#FF8597" stroke-width="0.8" opacity="0.5"/>
+</svg>
