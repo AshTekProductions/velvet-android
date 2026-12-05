@@ -57,6 +57,8 @@ Before anything is installed, Velvet checks:
 
 Installation uses Android's `PackageInstaller` with `USER_ACTION_REQUIRED`, so Android always shows its own confirmation. The first time, Android asks the person to allow Velvet to install updates. Updating keeps the package name and signing key, so all data survives: the encrypted database, Keystore keys, profiles, learning, history, limits and settings. No database migration is needed for 1.1.1.
 
+**1.3.0 upgrades the private database from schema v2 to v3** on first start. The migration only adds two nullable columns (`sessions.channels_json` for per-motor history, `feedback_events.motor_count` for learning) inside one transaction with the version bump, so an interrupted upgrade leaves v2 intact and every existing row keeps its meaning. After the upgrade, an older Velvet cannot open the database (Android also refuses to install an older version over a newer one). **Before updating, create an encrypted backup** in Settings › Backup & restore › Export Backup; backups from 1.3.0 also restore in earlier versions, without the per-motor data.
+
 ## Safety interlock
 
 - A software update can't begin while a session is active or stopping. While an update is downloading, ready or installing, the native core refuses to start sessions (`StartRefusal.UPDATE_IN_PROGRESS`). Both checks happen atomically under one lock (`core/UpdateInterlock.kt`).
