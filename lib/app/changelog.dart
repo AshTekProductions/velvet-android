@@ -20,6 +20,20 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.2.1',
+    versionCode: 5,
+    changes: <String>[
+      'Turning Bluetooth on from Velvet is more reliable. Velvet asks once, waits '
+          'until Android confirms Bluetooth is fully on, and only then looks for '
+          'devices. Declining simply leaves Bluetooth off.',
+      'Velvet no longer restarts from the home screen when a Bluetooth accessory '
+          'connects or a display setting changes while it is open.',
+      'If Bluetooth is switched off while Velvet is looking for devices, it says '
+          'so instead of continuing to show "Scanning".',
+      'Your profiles, preferences, history and settings are unchanged.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.2.0',
     versionCode: 4,
     changes: <String>[

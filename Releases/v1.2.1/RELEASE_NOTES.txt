@@ -1,0 +1,7 @@
+Velvet 1.2.1
+
+- Turning Bluetooth on from Velvet is more reliable. Velvet asks once, waits until Android confirms Bluetooth is fully on, and only then looks for devices. Declining simply leaves Bluetooth off.
+- Velvet no longer restarts from the home screen when a Bluetooth accessory connects or a display setting changes while it is open.
+- If Bluetooth is switched off while Velvet is looking for devices, it now says so instead of continuing to show "Scanning".
+- No model has been tested on physical hardware yet; all supported models still say "physical testing outstanding".
+- Your profiles, preferences, history and settings are unchanged.
