@@ -1,0 +1,16 @@
+{
+  "format": "velvet-release-manifest",
+  "formatVersion": 1,
+  "packageName": "app.velvet",
+  "versionName": "1.3.0",
+  "versionCode": 6,
+  "minSdk": 30,
+  "apk": {
+    "name": "Velvet_v1.3.0.apk",
+    "size": 62069495,
+    "sha256": "49028ed7afb163ea403123cbc3bcddc372253f083038ad9f5c3f366ea45f1ba4"
+  },
+  "signingCertSha256": "1b1024ca779cde1ae87dddcf1b94f1aa44e43cca217333b4106f42c57396d460",
+  "releaseNotes": "Velvet 1.3.0\n\n- Two-motor devices (Edge, Dolce, Flexer) now drive each motor on its own, with overlapping rises instead of one shared level. In Preferences > Motors you can switch a motor off or give it a lower limit; no motor can ever go above your overall intensity limit.\n- Smoother intensity changes: choose Instant, Gentle, Smooth or Flowing in Preferences > Transitions. Pineapples and every safety stop are never smoothed: all motors are told to stop at once.\n- Session history shows what each motor did. Learning takes into account whether feedback was given on a one- or two-motor device; \"Never again\" always applies everywhere.\n- Turning Bluetooth on from Velvet is more reliable: one prompt, and Velvet waits until Android confirms Bluetooth is on before looking for devices.\n- No model has been tested on physical hardware yet; all supported models still say \"physical testing outstanding\". Always be ready to switch your device off by hand.\n- Your profiles, preferences, history and settings are kept.",
+  "publishedAt": "2026-12-05"
+}

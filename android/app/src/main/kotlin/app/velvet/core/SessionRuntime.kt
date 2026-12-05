@@ -45,14 +45,22 @@ class SessionRuntime(
     private var endElapsedMs = 0L
     private var spec: PatternSpec? = null
     private var limits: SessionLimits? = null
-    private var lastStep = -1
+    private var lastFrame: List<Int>? = null
     private var currentPercent = 0
+    private var channelPercents: List<Int> = emptyList()
+    private var shaper: TransitionShaper? = null
+    private var choreography: ChannelChoreography? = null
+    private var lastTickElapsed = 0L
     private var stopReason: StopReason? = null
     private var stopConfirmation: StopConfirmation? = null
     private var breakReminderCount = 0
     private var lastCheckpointElapsed = 0L
 
     private val recorder = ActivityRecorder()
+
+    /** One recorder per motor, only for devices with more than one. */
+    private var channelRecorders: List<ActivityRecorder> = emptyList()
+    private var channelLabels: List<String> = emptyList()
 
     private var tickTask: Cancellable? = null
     private var limitTask: Cancellable? = null
@@ -80,6 +88,16 @@ class SessionRuntime(
         if (phase == SessionPhase.ACTIVE) stop(StopReason.CONNECTION_LOST)
     }
 
+    /**
+     * A motor did not take or acknowledge a command. The device state is no
+     * longer known, so the session ends and every motor is told to stop.
+     * It is never resumed automatically.
+     */
+    fun onOutputFault() {
+        checkThread()
+        if (phase == SessionPhase.ACTIVE) stop(StopReason.DEVICE_ERROR)
+    }
+
     fun start(request: StartRequest): StartResult {
         checkThread()
         when (phase) {
@@ -92,9 +110,13 @@ class SessionRuntime(
         SafetyController.checkStart(request.limits, phoneBatteryPercent, ready)?.let {
             return StartResult.Refused(it)
         }
+        val channels = device!!.capabilities!!.channels
+        if (!SafetyController.anyChannelEnabled(request.limits, channels)) {
+            return StartResult.Refused(StartRefusal.NO_OUTPUT_ENABLED)
+        }
         val token = ++tokenCounter
         activeToken = token
-        device!!.beginSession(token)
+        device.beginSession(token)
 
         sessionId = idGenerator()
         sessionName = request.sessionName.take(MAX_NAME_LENGTH)
@@ -103,22 +125,35 @@ class SessionRuntime(
         endElapsedMs = 0L
         spec = request.spec
         limits = request.limits
-        lastStep = -1
+        lastFrame = null
         currentPercent = 0
+        channelPercents = List(channels.size) { 0 }
+        shaper = TransitionShaper(channels.size, request.transition)
+        choreography = ChannelChoreography.forChannels(channels.size, request.spec.variationSeed)
+        lastTickElapsed = 0L
         stopReason = null
         stopConfirmation = null
         breakReminderCount = 0
         lastCheckpointElapsed = 0L
         recorder.reset()
+        channelLabels = channels.map { it.label }
+        channelRecorders = if (channels.size > 1) {
+            if (channelRecorders.size == channels.size) channelRecorders.onEach { it.reset() }
+            else List(channels.size) { ActivityRecorder() }
+        } else {
+            emptyList()
+        }
         phase = SessionPhase.ACTIVE
 
+        val id = sessionId!!
         scheduleLimit(token)
         scheduleBreakReminder(token)
+        // Announce before the first output, so that even a fault on the very
+        // first command is reported after the start, never before it.
+        listener?.onSessionStarted(snapshot())
         tick(token)
-        val snapshot = snapshot()
-        listener?.onSessionStarted(snapshot)
-        listener?.onSnapshot(snapshot)
-        return StartResult.Started(sessionId!!)
+        if (phase == SessionPhase.ACTIVE) listener?.onSnapshot(snapshot())
+        return StartResult.Started(id)
     }
 
     /** Replace the pattern. Never touches the session clock. */
@@ -155,6 +190,9 @@ class SessionRuntime(
         stopReason = reason
         endElapsedMs = scheduler.nowElapsedMs()
         currentPercent = 0
+        channelPercents = channelPercents.map { 0 }
+        // Stops bypass smoothing entirely: the shaper is discarded, not ramped down.
+        shaper = null
         publish()
 
         val stoppingId = sessionId
@@ -195,6 +233,7 @@ class SessionRuntime(
             stopReason = stopReason,
             stopConfirmation = stopConfirmation,
             breakReminderCount = breakReminderCount,
+            channelPercents = channelPercents,
         )
     }
 
@@ -215,16 +254,40 @@ class SessionRuntime(
             return
         }
 
-        val requested = PatternEngine.levelAt(currentSpec, elapsed)
-        val step = SafetyController.clampLevel(requested, currentLimits.intensityCap, capabilities.maxIntensityStep)
-        if (step != lastStep) {
-            device.setIntensity(token, step)
-            lastStep = step
+        val channels = capabilities.channels
+        val currentShaper = shaper
+        val currentChoreography = choreography
+        if (currentShaper == null || currentChoreography == null || currentShaper.channelCount != channels.size) {
+            // The device's channel layout changed under a running session: never guess.
+            stop(StopReason.DEVICE_ERROR)
+            return
         }
-        val percent = step * 100 / capabilities.maxIntensityStep
+
+        // 1. Pattern, per channel. 2. Caps applied before smoothing, so the
+        // shaper never aims above a limit. 3. Smoothing. 4. Caps again, as the
+        // final word, so smoothing can never carry output over a limit.
+        val caps = SafetyController.channelCaps(currentLimits, channels)
+        val requested = currentChoreography.levelsAt(currentSpec, elapsed)
+        for (i in requested.indices) requested[i] = minOf(requested[i], caps[i])
+        val shaped = currentShaper.advance(requested, elapsed - lastTickElapsed)
+        lastTickElapsed = elapsed
+        val frame = SafetyController.clampFrame(shaped, currentLimits, channels)
+        currentShaper.limitTo(caps)
+
+        if (frame != lastFrame) {
+            device.setOutput(token, frame)
+            lastFrame = frame
+            // setOutput may report a fault synchronously, which ends the session.
+            if (token != activeToken || phase != SessionPhase.ACTIVE) return
+        }
+        val percents = channels.map { frame[it.index] * 100 / it.maxStep }
+        // The archive records the strongest channel, the conservative summary.
+        val percent = percents.max()
         recorder.record(elapsed, percent)
-        if (percent != currentPercent) {
+        for (i in channelRecorders.indices) channelRecorders[i].record(elapsed, percents[i])
+        if (percent != currentPercent || percents != channelPercents) {
             currentPercent = percent
+            channelPercents = percents
             publish()
         }
         if (elapsed - lastCheckpointElapsed >= CHECKPOINT_INTERVAL_MS) {
@@ -292,6 +355,15 @@ class SessionRuntime(
             averagePercent = recorder.averagePercent(),
             samples = samples,
             sampleIntervalMs = interval,
+            channels = channelRecorders.mapIndexed { i, r ->
+                ChannelRecord(
+                    label = channelLabels[i],
+                    peakPercent = r.peakPercent,
+                    averagePercent = r.averagePercent(),
+                    // Same buckets and point count as [samples]: every recorder saw every tick.
+                    samples = r.downsample(MAX_GRAPH_POINTS).first,
+                )
+            },
         )
         val snapshot = snapshot()
         listener?.onSessionFinished(record, snapshot)

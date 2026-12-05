@@ -32,7 +32,12 @@ class FakeDeviceAdapter(
     override var listener: DeviceAdapterListener? = null
 
     private var authorisedToken = 0L
+
+    /** Strongest channel of every accepted frame (one entry per frame). */
     val acceptedSteps = mutableListOf<Int>()
+
+    /** Every accepted frame, in order. */
+    val acceptedFrames = mutableListOf<List<Int>>()
     var rejectedSteps = 0
     var stopCalls = 0
     private var deferredStop: ((StopConfirmation) -> Unit)? = null
@@ -45,13 +50,17 @@ class FakeDeviceAdapter(
         authorisedToken = token
     }
 
-    override fun setIntensity(token: Long, step: Int) {
+    override fun setOutput(token: Long, steps: List<Int>) {
         if (token == 0L || token != authorisedToken) {
             rejectedSteps++
             return
         }
-        acceptedSteps += step
+        acceptedFrames += steps
+        acceptedSteps += steps.max()
     }
+
+    /** Convenience for tests written against single-channel output. */
+    fun setIntensity(token: Long, step: Int) = setOutput(token, List(capabilities?.channels?.size ?: 1) { step })
 
     override fun stop(onComplete: (StopConfirmation) -> Unit) {
         stopCalls++
@@ -79,5 +88,10 @@ class FakeDeviceAdapter(
     fun dropLink() {
         linkState = DeviceLinkState.DISCONNECTED
         listener?.onConnectionLost()
+    }
+
+    /** Simulate a motor that stopped acknowledging. */
+    fun reportOutputFault(code: String = "COMMAND_UNACKNOWLEDGED") {
+        listener?.onOutputFault(code)
     }
 }

@@ -1,10 +1,12 @@
 package app.velvet.bluetooth.lovense
 
+import app.velvet.core.ActuatorChannel
+
 /**
  * How Velvet drives a model's vibration. Every scheme comes from the Buttplug.io
  * Lovense implementation (BSD-3-Clause), crates/buttplug_server/src/device/
  * protocol_impl/lovense (commit 7f0c06e, 2026-07-22). Velvet only ever commands
- * vibration, at one shared level; other actuators (rotation, finger motion,
+ * vibration; other actuators (rotation, finger motion,
  * pumps, thrusting) are never started.
  */
 enum class OutputScheme {
@@ -16,7 +18,7 @@ enum class OutputScheme {
 
     /**
      * Flexer firmware 3+: one packet "Mply:internal:external:finger;" (LovenseMultiActuator).
-     * Velvet sends both vibrators at the same level and finger motion always 0.
+     * Both vibrators get their own level in the same packet; finger motion is always 0.
      */
     FLEXER_MPLY,
 }
@@ -50,6 +52,22 @@ data class LovenseModel(
     /** Firmware must be at least this (from the DeviceType reply), if set. */
     val minFirmware: Int? = null,
 ) {
+    /**
+     * Independently addressable channels, in protocol order. Placement is left
+     * unset until it has been verified on the physical device.
+     */
+    val channels: List<ActuatorChannel>
+        get() = if (scheme == null) emptyList() else ActuatorChannel.numbered(vibrationMotors, LovenseProtocol.MAX_VIBRATE_STEP)
+
+    /** How each channel is addressed on the wire, e.g. "Vibrate1". */
+    val channelAddresses: List<String>
+        get() = when (scheme) {
+            OutputScheme.SINGLE -> listOf("Vibrate")
+            OutputScheme.DUAL -> listOf("Vibrate1", "Vibrate2")
+            OutputScheme.FLEXER_MPLY -> listOf("Mply slot 1", "Mply slot 2")
+            null -> emptyList()
+        }
+
     val controllable: Boolean
         get() = scheme != null &&
             (status == CompatibilityStatus.PROTOCOL_IMPLEMENTED || status == CompatibilityStatus.HARDWARE_VALIDATED)
@@ -80,14 +98,14 @@ object LovenseModels {
         single("S", "Lovense Lush", listOf("Lush 2", "Lush 3", "Lush 4"), "One vibration motor. The Lush revisions report the same identifier; revision-specific behaviour has not been verified."),
         single("AN", "Lovense Lush Anal", notes = "One vibration motor."),
         single("Z", "Lovense Hush", listOf("Hush 2"), "One vibration motor. Hush 2 is believed to report the same identifier; not yet verified."),
-        dual("P", "Lovense Edge", listOf("Edge 2"), "Two vibration motors, driven together at the same level. Edge 2 is believed to report the same identifier; not yet verified."),
-        dual("J", "Lovense Dolce", notes = "Two vibration motors, driven together at the same level."),
+        dual("P", "Lovense Edge", listOf("Edge 2"), "Two independently addressed vibration motors (Vibrate1, Vibrate2); which motor sits where has not been physically verified. Edge 2 is believed to report the same identifier; not yet verified."),
+        dual("J", "Lovense Dolce", notes = "Two independently addressed vibration motors (Vibrate1, Vibrate2); which motor sits where has not been physically verified."),
         single("EL", "Lovense Ridge", notes = "Vibration only. Ridge also rotates; Velvet never starts rotation."),
         single("X", "Lovense Ferri", notes = "One vibration motor."),
         LovenseModel(
             "EI", "Lovense Flexer", scheme = OutputScheme.FLEXER_MPLY,
             status = CompatibilityStatus.PROTOCOL_IMPLEMENTED, vibrationMotors = 2, minFirmware = 3,
-            notes = "Two vibration motors, driven together. Finger motion is never started. Requires firmware 3 or later. $EVIDENCE",
+            notes = "Two vibration motors, each with its own level, sent together in one Mply packet. Finger motion is never started. Requires firmware 3 or later. $EVIDENCE",
         ),
         single("L", "Lovense Ambi", notes = "One vibration motor."),
         single("W", "Lovense Domi", notes = "One vibration motor."),

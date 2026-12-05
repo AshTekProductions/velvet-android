@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_scope.dart';
 import '../../app/app_services.dart';
+import '../../engine/core_state.dart';
 import '../../engine/pattern_spec.dart';
 import '../../engine/session_preferences.dart';
 import '../../profiles/profile.dart';
@@ -113,6 +114,44 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
                   ),
               ],
             ),
+            const SectionHeader('Transitions'),
+            for (final List<TransitionStyle> row
+                in const <List<TransitionStyle>>[
+                  <TransitionStyle>[
+                    TransitionStyle.instant,
+                    TransitionStyle.gentle,
+                  ],
+                  <TransitionStyle>[
+                    TransitionStyle.smooth,
+                    TransitionStyle.flowing,
+                  ],
+                ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ChoiceRow(
+                  children: <Widget>[
+                    for (final TransitionStyle t in row)
+                      ChoiceTile(
+                        label: t.label,
+                        detail: t.detail,
+                        selected: p.transition == t,
+                        onTap: () => set(p.copyWith(transition: t)),
+                      ),
+                  ],
+                ),
+              ),
+            Text(
+              'Pineapples and every safety stop are always immediate.',
+              style: style.text.caption,
+            ),
+            ListenableBuilder(
+              listenable: services.sessions,
+              builder: (BuildContext context, _) => _MotorSettings(
+                device: services.sessions.device,
+                preferences: p,
+                onChanged: set,
+              ),
+            ),
             const SectionHeader('Starting intensity'),
             Text(
               '${p.startingIntensityPercent}% of your intensity limit',
@@ -194,5 +233,106 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
       ),
     );
     if (source != null) setState(() => _draft = source.preferences);
+  }
+}
+
+/// Per-motor settings for the connected device, saved per model with the
+/// profile. Shown only for devices with more than one motor.
+class _MotorSettings extends StatelessWidget {
+  const _MotorSettings({
+    required this.device,
+    required this.preferences,
+    required this.onChanged,
+  });
+
+  final DeviceState device;
+  final SessionPreferences preferences;
+  final ValueChanged<SessionPreferences> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final VelvetStyle style = VelvetStyle.of(context);
+    final List<ActuatorChannelInfo> channels =
+        device.capabilities?.channels ?? const <ActuatorChannelInfo>[];
+    final String? model = device.modelCode;
+    if (!device.isReady || model == null || channels.length < 2) {
+      return const SizedBox.shrink();
+    }
+    final List<ChannelSetting> settings = preferences.channelsFor(
+      model,
+      channels.length,
+    );
+    final bool placementKnown = channels.every(
+      (ActuatorChannelInfo c) => c.placement != null,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SectionHeader('Motors · ${device.displayName}'),
+        Text(
+          'Each motor follows its own rhythm. Its limit is a share of your '
+          'overall intensity limit, which always applies.',
+          style: style.text.body,
+        ),
+        if (!placementKnown)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Velvet hasn’t yet confirmed which motor sits where on this '
+              'model. Switching one off for a moment is an easy way to find out.',
+              style: style.text.caption,
+            ),
+          ),
+        for (int i = 0; i < channels.length; i++) ...<Widget>[
+          SwitchListTile(
+            key: ValueKey<String>('motor-switch-$i'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              channels[i].placement == null
+                  ? channels[i].label
+                  : '${channels[i].label} (${channels[i].placement})',
+            ),
+            subtitle: Text(
+              settings[i].enabled
+                  ? 'Up to ${settings[i].limitPercent}% of your intensity limit'
+                  : 'Off for this profile',
+            ),
+            value: settings[i].enabled,
+            onChanged: (bool on) => onChanged(
+              preferences.withChannelSetting(
+                model,
+                channels.length,
+                i,
+                settings[i].copyWith(enabled: on),
+              ),
+            ),
+          ),
+          if (settings[i].enabled)
+            Slider(
+              key: ValueKey<String>('motor-limit-$i'),
+              value: settings[i].limitPercent.toDouble(),
+              min: 10,
+              max: 100,
+              divisions: 18,
+              label: '${settings[i].limitPercent}%',
+              semanticFormatterCallback: (double v) =>
+                  '${channels[i].label}: ${v.round()} percent of your limit',
+              onChanged: (double v) => onChanged(
+                preferences.withChannelSetting(
+                  model,
+                  channels.length,
+                  i,
+                  settings[i].copyWith(limitPercent: v.round()),
+                ),
+              ),
+            ),
+        ],
+        if (settings.every((ChannelSetting s) => !s.enabled))
+          Text(
+            'Switch at least one motor on to start a session.',
+            style: style.text.caption,
+          ),
+      ],
+    );
   }
 }

@@ -18,7 +18,7 @@ Edge advertises as `LVS-Edge` and offers the `5030…` Lovense service, so scann
 
 | Model | Reports | Motors / other actuators | Velvet command scheme | Status | Notes |
 |---|---|---|---|---|---|
-| Edge | `P` | 2 vibration | `Vibrate1:N;` + `Vibrate2:N;` (Buttplug `LovenseDualActuator`) | Protocol implemented | Both motors always at the same level |
+| Edge | `P` | 2 vibration | `Vibrate1:N;` + `Vibrate2:N;` (Buttplug `LovenseDualActuator`) | Protocol implemented | Each motor driven independently since 1.3.0 (1.2.x drove both at one level) |
 | Edge 2 | `P` (believed) | 2 vibration | as Edge | Protocol implemented | Buttplug has one Edge entry; Edge 2 reporting `P` is **unverified** |
 | Lush 2 | `S` | 1 vibration | `Vibrate:N;` | Protocol implemented | One Lush entry covers all revisions; unverified per revision |
 | Lush Anal | `AN` | 1 vibration | `Vibrate:N;` | Protocol implemented | |
@@ -27,7 +27,7 @@ Edge advertises as `LVS-Edge` and offers the `5030…` Lovense service, so scann
 | Hush 2 | `Z` (believed) | 1 vibration | `Vibrate:N;` | Protocol implemented | Hush 2 reporting `Z` is **unverified** |
 | Glint | unknown | unknown | — | Under investigation | No identifier or protocol record found; never commanded |
 | Ferri | `X` | 1 vibration | `Vibrate:N;` | Protocol implemented | Already supported in 1.1.1 |
-| Flexer | `EI` (firmware ≥ 3) | 2 vibration + finger motion | `Mply:N:N:0;` (Buttplug `LovenseMultiActuator`) | Protocol implemented | Finger motion is always 0. Firmware < 3 (Buttplug: "firmware update needed") is refused |
+| Flexer | `EI` (firmware ≥ 3) | 2 vibration + finger motion | `Mply:A:B:0;` (Buttplug `LovenseMultiActuator`) | Protocol implemented | Finger motion is always 0. Firmware < 3 (Buttplug: "firmware update needed") is refused |
 | Lush Mini | unknown | unknown | — | Under investigation | No identifier or protocol record found; never commanded |
 | Dolce | `J` | 2 vibration | `Vibrate1:N;` + `Vibrate2:N;` | Protocol implemented | |
 
@@ -46,14 +46,15 @@ The models supported in 1.1.1 are unchanged: Ambi `L`, Domi `W`, Osci `O`, Missi
 ### Per-model safety review
 - **Single motor (`Vibrate:N;`):** behaviour unchanged from 1.1.1. Stop is `Vibrate:0;`, acknowledged by `OK;`.
 - **Two motors (Edge, Dolce):**
-  - A level is written motor by motor, and a newer level restarts from motor 1.
+  - Each output frame has one level per motor. Only motors whose level changed are written (`Vibrate1:N;` and/or `Vibrate2:N;`); an unfinished frame is replaced by the newest one, never sent late.
+  - Any level write that fails or is not acknowledged within 1 s ends the session (`DEVICE_ERROR`), and every motor is told to stop.
   - Stop writes `Vibrate1:0;` then `Vibrate2:0;`, each retried independently.
   - The stop is reported **acknowledged** only if both motors replied `OK;`. It's **command sent** if both were written but not both acknowledged, and **unconfirmed** if either was never written (for example if the link drops between them).
   - A stop can't be followed by a stale level on the second motor, because the session token is revoked.
   - Pineapples, the 60-minute limit, battery cutoff, disconnection handling and the update interlock are all unchanged, since they act through the same `stop()`.
 - **Ridge:** only vibration is ever commanded. Velvet can't see the rotation state. Rotation is never started, so it stays off unless another app started it. If unsure, switch the Ridge off by hand.
 - **Flexer:**
-  - One `Mply` packet sets both vibrators and keeps finger motion at 0.
+  - One `Mply:A:B:0;` packet sets each vibrator to its own level and keeps finger motion at 0. Both vibrators are written together because the packet always carries both.
   - Stop is `Mply:0:0:0;`.
   - Old firmware is refused rather than guessed at.
 - **Edge 2, Hush 2 and Lush 2:** controlled through their family's identifier. Any revision-specific differences (for example in acknowledgements) are unknown until tested.
@@ -62,6 +63,8 @@ The models supported in 1.1.1 are unchanged: Ambi `L`, Domi `W`, Osci `O`, Missi
 1. It's discovered and identified as the expected model (the identifier appears in Supported devices).
 2. Battery reading matches the Lovense indicator.
 3. Levels 1, 10 and 20 change the intensity of every motor; on Edge and Dolce, both motors respond.
+   - **Two-motor models (1.3.0):** with motor 1 switched off in Preferences › Motors, only one motor runs, and vice versa. Record which physical motor is "Motor 1" (this fills in the unverified `placement`). During a session, both motors are felt to move independently, not in lockstep.
+   - **Transitions:** with *Smooth* or *Flowing*, changes are gradual; with *Instant* they are abrupt. Pineapples stops every motor at once in every transition setting, with no ramp down.
 4. Pineapples stops every motor, and the stop shows as acknowledged.
 5. A time-limit stop and a low-battery stop work.
 6. With the screen locked, the notification Stop works.
@@ -69,6 +72,33 @@ The models supported in 1.1.1 are unchanged: Ambi `L`, Domi `W`, Osci `O`, Missi
 8. Walk out of range mid-session: same as above, and note whether the device stops on its own.
 9. For Ridge, confirm rotation never starts. For Flexer, confirm finger motion never starts.
 10. Record the firmware reported, and any unexpected replies.
+## Multi-actuator management (v1.3.0)
+
+**Channel mapping.** `LovenseModels` derives each controllable model's channels from its command scheme, so there is one source of truth for what a device can do and how each motor is addressed:
+
+| Scheme | Models | Channel 0 ("Motor 1") | Channel 1 ("Motor 2") | One write sets |
+|---|---|---|---|---|
+| `SINGLE` | Lush, Hush, Ferri, Ridge (vibration), Ambi, Domi, … | `Vibrate:N;` ("Motor") | — | the one motor |
+| `DUAL` | Edge (`P`), Dolce (`J`) | `Vibrate1:N;` | `Vibrate2:N;` | one motor |
+| `FLEXER_MPLY` | Flexer (`EI`, FW ≥ 3) | `Mply` slot 1 | `Mply` slot 2 | both vibrators (finger slot always 0) |
+
+Labels are neutral ("Motor 1", "Motor 2"). `ActuatorChannel.placement` (where a motor physically sits) stays `null` until it is verified on the real device; the app never guesses it.
+
+**Pipeline, per session tick (every 250 ms):**
+1. `ChannelChoreography` gives each channel its own level from the session pattern. Channel 0 follows the pattern exactly. Each further channel shares the same build-up, but with its flow cycle offset (rises overlap rather than coincide) and its own texture period, so motors never simply mirror each other.
+2. `SafetyController.channelCaps` caps every channel at *overall cap × that motor's share* (Preferences › Motors: on/off and 10–100 % of the overall limit). No channel can exceed the overall cap.
+3. `TransitionShaper` eases each channel toward its capped target at a bounded rate (Instant, Gentle, Smooth or Flowing). A late tick is integrated as at most 500 ms, so it can never cause a jump.
+4. `SafetyController.clampFrame` applies the caps again as the final word, then converts to device steps.
+5. The frame goes to the adapter only if it differs from the last one, and the pipeline writes only the motors whose confirmed level differs.
+
+**Stops** never pass through steps 1–3: `SessionRuntime.stop` revokes the session token and discards the shaper, and the pipeline drops queued output and queries, preempts the in-flight write as soon as the radio allows, and sends a stop to every motor (`Vibrate1:0;` and `Vibrate2:0;`, each retried, or `Mply:0:0:0;`).
+
+**Partial failures.** If any motor's write fails or goes unacknowledged during a session, that motor's state is unknown, so the pipeline refuses further output, the session ends with `DEVICE_ERROR`, and every motor is told to stop. The stop is reported **acknowledged** only if every motor acknowledged. A command acknowledgement (`OK;`) shows the device accepted the command; it does **not** prove a motor physically moved or stopped. A changed channel layout mid-session also ends the session. Nothing is ever resumed automatically.
+
+**Single-motor devices** are a one-channel frame: the same `Vibrate:N;` commands as 1.2.x, per-motor settings are ignored, and nothing about their behaviour changed apart from the optional transition smoothing.
+
+**Archive and learning.** Records from multi-motor sessions carry one trace per motor (label, peak, average and samples, on the same time base as the overall graph, which holds the strongest motor). Feedback records how many motors the session drove; feedback about a different layout counts at half weight, except "Never again", which always counts fully.
+
 ## Protocol (Lovense BLE)
 
 Velvet uses a deliberately small subset of the protocol:
@@ -78,8 +108,8 @@ Velvet uses a deliberately small subset of the protocol:
 | `DeviceType;` | `S:11:0082059AD3BD;` | Identify the model. Up to 5 attempts, 500 ms each |
 | `Battery;` | `85;` / `s85;` | Read the device battery on connect and every 10 minutes during a session |
 | `Vibrate:N;` (0–20) | `OK;` | Single-motor models. `Vibrate:0;` is the stop command |
-| `Vibrate1:N;` / `Vibrate2:N;` | `OK;` each | Two-motor models (Edge, Dolce). Stop is both at 0 |
-| `Mply:N:N:0;` | `OK;` | Flexer firmware 3+. Stop is `Mply:0:0:0;` |
+| `Vibrate1:N;` / `Vibrate2:N;` | `OK;` each | Two-motor models (Edge, Dolce), each motor addressed on its own. Stop is both at 0 |
+| `Mply:A:B:0;` | `OK;` | Flexer firmware 3+, one level per vibrator. Stop is `Mply:0:0:0;` |
 
 Service and characteristic UUIDs, and model identifiers, come from Buttplug.io's `lovense.yml` (BSD-3-Clause; the licence ships in the app under About › Licences).
 
@@ -100,7 +130,7 @@ Service and characteristic UUIDs, and model identifiers, come from Buttplug.io's
 
 ## Adding a device adapter
 
-1. Implement `core/DeviceAdapter` (connect, beginSession(token), setIntensity(token, step), stop(onComplete), requestBattery, disconnect). Keep protocol encoding pure so it can be unit-tested, as `LovenseProtocol` and `LovenseCommandPipeline` are.
+1. Implement `core/DeviceAdapter` (connect, beginSession(token), setOutput(token, steps) with one step per channel, stop(onComplete), requestBattery, disconnect). Describe every independently addressable output as an `ActuatorChannel` in `DeviceCapabilities.channels`, in frame order, with `placement` left null until physically verified. Keep protocol encoding pure so it can be unit-tested, as `LovenseProtocol` and `LovenseCommandPipeline` are.
 2. Report only verified `DeviceCapabilities`. Leave `safetyValidated = false` until physical failure testing is done.
 3. Add discovery matching in `BleScanner` and adapter selection in `DeviceHub.connect`.
 4. Reject output for any token other than the current one. `stop()` must invoke its callback exactly once, within a bounded time.

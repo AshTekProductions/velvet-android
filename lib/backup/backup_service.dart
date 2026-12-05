@@ -177,28 +177,7 @@ class BackupService {
       if (sessionHistory) {
         for (final SessionEntry s in contents.sessions) {
           final int? mapped = s.profileId == null ? null : idMap[s.profileId];
-          _sessions.insert(
-            SessionEntry(
-              id: s.id,
-              name: s.name,
-              profileId: mapped,
-              startedAt: s.startedAt,
-              duration: s.duration,
-              durationApproximate: s.durationApproximate,
-              stopReason: s.stopReason,
-              stopConfirmation: s.stopConfirmation,
-              spec: s.spec,
-              deviceModel: s.deviceModel,
-              peakPercent: s.peakPercent,
-              averagePercent: s.averagePercent,
-              samples: s.samples,
-              sampleInterval: s.sampleInterval,
-              rating: s.rating,
-              liked: s.liked,
-              notes: s.notes,
-              favourite: s.favourite,
-            ),
-          );
+          _sessions.insert(s.withProfileId(mapped));
           sessionsRestored++;
         }
       }

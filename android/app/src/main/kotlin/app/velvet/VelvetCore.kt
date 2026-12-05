@@ -9,6 +9,7 @@ import app.velvet.bluetooth.BleScanner
 import app.velvet.bluetooth.DeviceHub
 import app.velvet.bluetooth.DiscoveredDevice
 import app.velvet.bluetooth.ScanStatus
+import app.velvet.core.SafetyController
 import app.velvet.core.Cancellable
 import app.velvet.core.PatternSpec
 import app.velvet.core.SessionLimits
@@ -73,7 +74,7 @@ class VelvetCore private constructor(private val app: Context) {
 
     private var stateSink: ((Map<String, Any?>) -> Unit)? = null
     private var scanSink: ((Map<String, Any?>) -> Unit)? = null
-    private var publishPending = false
+    private var pendingPublish: Cancellable? = null
     private var lastPhoneBattery: Int? = null
     private var idleDisconnect: Cancellable? = null
     private val afterStop = mutableListOf<(SessionSnapshot) -> Unit>()
@@ -133,6 +134,52 @@ class VelvetCore private constructor(private val app: Context) {
         scheduler.post {
             val state = buildState()
             main.post { callback(state) }
+        }
+    }
+
+    /**
+     * Developer diagnostics: model, channels, link health, interlocks and the
+     * last termination. Read on request only (nothing is collected in the
+     * background) and never includes addresses, names or session content.
+     */
+    fun diagnostics(callback: (Map<String, Any?>) -> Unit) {
+        scheduler.post {
+            val device = hub.snapshot()
+            val link = hub.linkDiagnostics()
+            val session = runtime.snapshot()
+            val map = mapOf(
+                "linkState" to device.linkState.name,
+                "modelName" to device.modelName,
+                "modelCode" to device.modelCode,
+                "firmware" to link?.firmware,
+                "safetyValidated" to device.capabilities?.safetyValidated,
+                "channels" to device.capabilities?.channels?.map {
+                    mapOf("label" to it.label, "kind" to it.kind.name, "maxStep" to it.maxStep, "placement" to it.placement)
+                },
+                "link" to link?.let {
+                    mapOf(
+                        "lastAckLatencyMs" to it.lastAckLatencyMs,
+                        "averageAckLatencyMs" to it.averageAckLatencyMs,
+                        "maxAckLatencyMs" to it.maxAckLatencyMs,
+                        "acknowledgedCommands" to it.acknowledgedCommands,
+                        "acknowledgementFailures" to it.acknowledgementFailures,
+                        "writeFailures" to it.writeFailures,
+                        "supersededFrames" to it.supersededFrames,
+                        "queueDepth" to it.queueDepth,
+                        "outputFaulted" to it.outputFaulted,
+                    )
+                },
+                "lastDeviceError" to device.error,
+                "sessionPhase" to session.phase.name,
+                "lastStopReason" to session.stopReason?.name,
+                "lastStopConfirmation" to session.stopConfirmation?.name,
+                "updateInProgress" to interlock.updateInProgress,
+                "manualSwitchOffPending" to manualSwitchOffPending,
+                "phoneBatteryPercent" to lastPhoneBattery,
+                "lowBatteryCutoffPercent" to SafetyController.LOW_BATTERY_PERCENT,
+                "absoluteMaxSessionMs" to SafetyController.ABSOLUTE_MAX_SESSION_MS,
+            )
+            main.post { callback(map) }
         }
     }
 
@@ -267,6 +314,10 @@ class VelvetCore private constructor(private val app: Context) {
             idleDisconnect = null
             if (visible) {
                 notifications.cancelReminder()
+                // Bring the screen up to date at once rather than after the hidden interval.
+                pendingPublish?.cancel()
+                pendingPublish = null
+                publishState()
                 return@post
             }
             scanner.stop()
@@ -304,10 +355,12 @@ class VelvetCore private constructor(private val app: Context) {
     }
 
     private fun publishState() {
-        if (!stateListening || publishPending) return
-        publishPending = true
-        scheduler.postDelayed(PUBLISH_COALESCE_MS) {
-            publishPending = false
+        if (!stateListening || pendingPublish != null) return
+        // While no Velvet screen is visible nobody is looking at this state, so it is
+        // published far less often. No safety decision depends on publishing.
+        val delay = if (uiVisible) PUBLISH_COALESCE_MS else HIDDEN_PUBLISH_INTERVAL_MS
+        pendingPublish = scheduler.postDelayed(delay) {
+            pendingPublish = null
             val state = buildState()
             main.post { stateSink?.invoke(state) }
         }
@@ -396,6 +449,7 @@ class VelvetCore private constructor(private val app: Context) {
 
     companion object {
         private const val PUBLISH_COALESCE_MS = 100L
+        private const val HIDDEN_PUBLISH_INTERVAL_MS = 2_000L
         private const val IDLE_DISCONNECT_MS = 2L * 60L * 1000L
 
         @Volatile

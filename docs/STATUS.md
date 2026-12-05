@@ -1,6 +1,86 @@
-# Implementation status, 2026-12-05 (v1.2.1+5 hotfix built and signed, NOT published; v1.2.0+4 is the published release)
+# Implementation status, 2026-12-05 (v1.3.0+6 built and signed, NOT published; v1.2.0+4 is the published release; the 1.2.1 hotfix is merged into 1.3.0)
 
-## v1.2.1: Bluetooth activation hotfix (built, awaiting review; not published)
+## v1.3.0: multi-actuator management, session engine upgrade, Bluetooth activation fixes (built, awaiting review; not published)
+
+**Branches (local only, nothing pushed):**
+- `hotfix/1.2.1` was merged into `main` (merge commit). Its signed build in `Releases/v1.2.1/` is preserved but superseded: 1.3.0 contains every hotfix change.
+- `milestone/multi-actuator` was rebased onto that `main` with no conflicts (only `VelvetCore.kt` and `PlatformBridge.kt` overlapped; both sides' changes are kept). It was then completed and merged into `main`.
+- The pre-rebase milestone commit is kept as `backup/milestone-pre-rebase`.
+
+**Multi-actuator manager** (see `BLUETOOTH.md` › Multi-actuator management):
+- **Channels:** a device describes each independently addressable output as an `ActuatorChannel`, derived from the verified command scheme in `LovenseModels` (one for single-motor models; two for Edge `P`, Dolce `J` and Flexer `EI`). Physical placement is left unverified.
+- **Independent motors:** `ChannelChoreography` gives every motor its own level with overlapping flow cycles; two-motor devices are never reduced to one mirrored level. Single-motor devices keep exactly the 1.2.x commands.
+- **Per-motor limits:** Preferences › Motors (per profile, per model). Each motor's cap is the overall cap × its share and can never exceed the overall cap. Learning never changes these settings.
+- **Transitions:** `TransitionShaper` provides Instant, Gentle, Smooth (default) or Flowing, at a bounded rate per motor. Caps are applied before and after smoothing. Stops never pass through it.
+- **Traffic:** only changed frames reach the adapter, and only changed motors are written. Superseded frames are dropped, never sent late.
+- **Archive (new in this completion):** each multi-motor session records one trace per motor (label, peak, average, samples), aligned with the overall graph (strongest motor). They are stored in `sessions.channels_json` (database v3), included in backups (optional `channels` key), and shown in session details.
+- **Adaptive learning (new):** feedback records the motor count of the session it was about (`feedback_events.motor_count`). Feedback about a different motor layout counts at half weight; "Never again" always counts fully, so a banned combination stays banned on every device. Feedback from before 1.3 counts fully.
+- **Diagnostics:** optional and off by default. They show link health (acknowledgement latency, failures, queue depth, faults) and stop polling when closed or in the background.
+
+**Safety and reliability:**
+- **Every interlock is unchanged:** Pineapples (front of queue), the 60-minute hard limit, 15% battery cutoff, stop on Bluetooth off or link loss, the update interlock, honest stop reporting and no automatic resumption.
+- **Pineapples:** the session token is revoked first, and queued output and queries are dropped. The in-flight write is preempted as soon as the radio allows, and a stop goes to every motor (`Vibrate1:0;`, `Vibrate2:0;` each retried, or `Mply:0:0:0;`). There is no ramp down in any transition setting.
+- **Partial failures:** any motor's write that fails or goes unacknowledged ends the session (`DEVICE_ERROR`) and stops every motor. A stop is reported acknowledged only if every motor acknowledged it. An acknowledgement proves only that the command was accepted, not that a motor moved or stopped.
+- **Background throttling is UI-only:** while hidden, native state is published every 2 s instead of 100 ms. The tick, timers, cutoffs, stop paths and pipeline run on the core thread under the session's partial wake lock, and nothing in them reads published state.
+- **Bluetooth activation hotfix:** every 1.2.1 change is preserved, and its 14 Kotlin and 10 Dart tests still pass.
+
+**Data compatibility:**
+- Database migration v3 only adds two nullable columns; existing rows keep their meaning.
+- Preferences saved by 1.2.x read with the default transition (Smooth) and no per-motor settings, so every motor is on at full share.
+- Outbox records and backups gained only optional keys (the record schema and backup version stay 1). 1.2.x records and backups are read unchanged.
+- An installed 1.3.0 database cannot be opened by an older Velvet; Android also refuses version downgrades.
+
+**Automated tests (merged codebase):**
+- **Kotlin: 203/203.** New since the hotfix:
+  - the milestone's channel engine, frame pipeline and simulated-hardware session tests (simulated Lush, Edge and Flexer in virtual time);
+  - per-motor archive alignment and caps;
+  - single-motor records without traces;
+  - Flexer independence (never mirrored);
+  - Pineapples dropping a queued battery read;
+  - the record encoding.
+- **Dart: 225 passed, 1 skipped** (the opt-in tool test). New:
+  - `multi_actuator_test.dart`: preferences storage, wire format, session requests, the Motors, active-session and diagnostics screens, and lifecycle pause;
+  - `multi_actuator_history_test.dart` (14): v2→v3 migration with 1.2.x-shaped data, the archive round-trip and damaged-trace tolerance, outbox and backup parsing, old backups, and learning layout weighting including "Never again";
+  - `multi_actuator_layout_test.dart` (21): the dual-motor active session, Motors section and per-motor session details on all seven portrait and landscape configurations, with Pineapples inside the safe area and ≥ 72 dp.
+- `flutter analyze` is clean. `Build_APK.bat` ran every check: format, analysis, Dart and native tests, signature, permission allowlist (unchanged), update endpoint, and the signed manifest.
+
+**Emulator (API 34, Pixel 5 AVD), in-place update from the published 1.2.0:**
+1. The published 1.2.0 APK (SHA-256 6a8b965a…) was installed fresh and onboarded. A 1.2.0-format backup was restored *by 1.2.0 itself*. It contained the Raven profile (emblem, colour, 50% boundary, minimal view, 3 learning events) and 3 sessions with ratings, notes, a favourite and an interrupted session. The Velvet profile's preferences were changed and saved in 1.2.0.
+2. The signed 1.3.0 was installed over it (`adb install -r`, data kept).
+3. **Result:**
+   - "What's new 1.3.0" was shown.
+   - The database opened and migrated (no recovery screen).
+   - The archive list was **byte-for-byte identical** to the 1.2.0 listing. Session details kept rating, notes, feedback, profile and stop confirmation.
+   - Preferences were unchanged (Save disabled), and the Transitions section showed Smooth.
+   - Raven was intact with 3 feedback entries, and the safety limits were unchanged.
+   - Logcat showed no crash.
+4. **Landscape:** session details and Preferences › Transitions lay out correctly.
+5. **Bluetooth activation on 1.3.0:** with Bluetooth off, opening pairing asked for Nearby devices once, showed one "turn on Bluetooth" prompt, and scanning started only after Bluetooth was on. No crash.
+6. Screenshots are in `docs/verification/v1.3.0/`.
+
+**Not verified (physical hardware is required):**
+- **Hotfix crash:** the physical phone's original Bluetooth activation crash; its logcat or stack trace has still not been captured.
+- **Every model:** every model remains unvalidated (`safetyValidated = false`; status "protocol implemented"). For each model, run the checklist in `BLUETOOTH.md` › Physical tests, including the new two-motor items:
+  - independent motor movement;
+  - motor-off per motor;
+  - which physical motor is "Motor 1" (placement);
+  - smoothing feel;
+  - Pineapples stopping both motors at once in every transition setting.
+- **Failure behaviour on a real device:**
+  - partial failure, where one motor stops acknowledging;
+  - Bluetooth off mid-session;
+  - walking out of range;
+  - what each device does when the link drops.
+- **Screen locked:** a real phone with the screen locked for a full session (wake lock, notification Stop, limit timer). The emulator does not model Doze faithfully.
+- **Updater:** the production updater path 1.2.0 → 1.3.0 can only be tested after publishing, as was done for 1.2.0. Updating with `adb install -r` exercises the same in-place replacement and data retention.
+- **Other phones:** Android 11 and 12, and vendor Bluetooth prompts.
+
+**Release files:** `Releases/v1.3.0/`. Not uploaded, tagged or pushed.
+- **APK:** `Velvet_v1.3.0.apk`, SHA-256 49028ed7afb163ea403123cbc3bcddc372253f083038ad9f5c3f366ea45f1ba4, 62,069,495 bytes, versionCode 6. Signer 1b1024ca…d460 (production key); the manifest signature verifies.
+- **Updater assets:** `velvet-release.json`, `.sig`, `SHA256SUMS.txt` and `RELEASE_NOTES.txt`.
+- **GitHub release notes:** `release-notes/1.3.0-github.md`.
+
+## v1.2.1: Bluetooth activation hotfix (built and signed; never published; merged into main and superseded by 1.3.0)
 Reported on a physical phone: Bluetooth was off, the person allowed Velvet to turn it on in Android's prompt, and Velvet then repeatedly crashed or stopped.
 
 - **Evidence status:** no logcat or stack trace from the affected phone has been captured yet, because no phone was connected to this machine. The emulator (API 34) does **not** produce a process crash on this path under any scenario tried. The causes below were established by code inspection and emulator reproduction. **Confirming the physical crash's stack trace is still outstanding.**

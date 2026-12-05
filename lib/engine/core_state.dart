@@ -45,6 +45,34 @@ enum StartRefusal {
   invalidLimits,
   stopInProgress,
   updateInProgress,
+
+  /// Per-motor settings switch off every motor of the connected device.
+  noOutputEnabled,
+}
+
+/// One independently controlled output of the connected device, as verified
+/// natively. Labels are neutral ("Motor 1"); [placement] is only set once it
+/// has been confirmed on the physical device.
+@immutable
+class ActuatorChannelInfo {
+  const ActuatorChannelInfo({
+    required this.label,
+    required this.maxStep,
+    this.placement,
+  });
+
+  final String label;
+  final int maxStep;
+  final String? placement;
+
+  static ActuatorChannelInfo fromWire(Object? raw) {
+    final JsonMap m = asJsonMap(raw, 'channel');
+    return ActuatorChannelInfo(
+      label: m.readString('label', maxLength: 32),
+      maxStep: m.readOptionalInt('maxStep', min: 1, max: 1000) ?? 20,
+      placement: m.readOptionalString('placement', maxLength: 32),
+    );
+  }
 }
 
 /// Verified capabilities of the connected device. Unsupported features are absent.
@@ -57,6 +85,7 @@ class DeviceCapabilities {
     required this.verifiedDeviceSideTimeout,
     required this.safetyValidated,
     this.vibrationMotors = 1,
+    this.channels = const <ActuatorChannelInfo>[],
   });
 
   final int maxIntensityStep;
@@ -65,8 +94,11 @@ class DeviceCapabilities {
   final bool verifiedDeviceSideTimeout;
   final bool safetyValidated;
 
-  /// Vibration motors Velvet drives, always together at one level.
+  /// Vibration motors Velvet drives.
   final int vibrationMotors;
+
+  /// Independently controlled channels, in native frame order.
+  final List<ActuatorChannelInfo> channels;
 
   static DeviceCapabilities fromWire(JsonMap m) => DeviceCapabilities(
     maxIntensityStep: m.readInt('maxIntensityStep', min: 1, max: 1000),
@@ -74,7 +106,13 @@ class DeviceCapabilities {
     acknowledgesCommands: m.readBool('acknowledgesCommands'),
     verifiedDeviceSideTimeout: m.readBool('verifiedDeviceSideTimeout'),
     safetyValidated: m.readBool('safetyValidated'),
-    vibrationMotors: m.readOptionalInt('vibrationMotors', min: 1, max: 4) ?? 1,
+    vibrationMotors: m.readOptionalInt('vibrationMotors', min: 1, max: 8) ?? 1,
+    channels: m['channels'] == null
+        ? const <ActuatorChannelInfo>[]
+        : asJsonList(
+            m['channels'],
+            'channels',
+          ).map(ActuatorChannelInfo.fromWire).toList(growable: false),
   );
 }
 
@@ -144,6 +182,7 @@ class SessionSnapshot {
     this.spec,
     this.stopReason,
     this.stopConfirmation,
+    this.channelPercents = const <int>[],
   });
 
   static const SessionSnapshot idle = SessionSnapshot(
@@ -169,6 +208,9 @@ class SessionSnapshot {
   final StopReason? stopReason;
   final StopConfirmation? stopConfirmation;
   final int breakReminderCount;
+
+  /// Current output per channel, 0..100. Empty when idle or from older cores.
+  final List<int> channelPercents;
 
   bool get isActive => phase == SessionPhase.active;
 
@@ -204,6 +246,16 @@ class SessionSnapshot {
         'stopConfirmation',
       ),
       breakReminderCount: m.readInt('breakReminderCount', min: 0),
+      channelPercents: m['channelPercents'] == null
+          ? const <int>[]
+          : asJsonList(m['channelPercents'], 'channelPercents')
+                .map((Object? v) {
+                  if (v is! int || v < 0 || v > 100) {
+                    throw const FormatException('Bad channel percent');
+                  }
+                  return v;
+                })
+                .toList(growable: false),
     );
   }
 }

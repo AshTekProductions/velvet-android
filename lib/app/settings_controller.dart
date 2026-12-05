@@ -17,7 +17,8 @@ class SettingsController extends ChangeNotifier {
        _app = repository.readApp(),
        _safety = repository.readSafety(),
        _wellbeing = repository.readWellbeing(),
-       _changelogSeen = repository.readChangelogSeen() ?? 0;
+       _changelogSeen = repository.readChangelogSeen() ?? 0,
+       _diagnostics = repository.readDiagnosticsEnabled();
 
   final SettingsRepository _repository;
   final SystemBridge _system;
@@ -25,6 +26,17 @@ class SettingsController extends ChangeNotifier {
   SafetyLimits _safety;
   WellbeingSettings _wellbeing;
   int _changelogSeen;
+  bool _diagnostics;
+
+  /// Optional developer diagnostics screen. Off by default; local only.
+  bool get diagnosticsEnabled => _diagnostics;
+
+  void setDiagnosticsEnabled(bool enabled) {
+    if (enabled == _diagnostics) return;
+    _repository.writeDiagnosticsEnabled(enabled);
+    _diagnostics = enabled;
+    notifyListeners();
+  }
 
   AppSettings get app => _app;
   SafetyLimits get safety => _safety;

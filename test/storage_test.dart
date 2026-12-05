@@ -76,7 +76,11 @@ void main() {
       );
       v1.close();
 
-      final VelvetDatabase v2 = VelvetDatabase.open(path, hexKey: null);
+      final VelvetDatabase v2 = VelvetDatabase.open(
+        path,
+        hexKey: null,
+        migrations: defaultMigrations.sublist(0, 2),
+      );
       expect(v2.version, 2);
       final SessionEntry? old = SessionRepository(v2).byId('old');
       expect(old, isNotNull);

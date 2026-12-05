@@ -199,6 +199,7 @@ class SessionLimitsRequest {
     required this.intensityCap,
     required this.dailyRemaining,
     required this.checkInInterval,
+    this.channelShares,
   });
 
   final Duration sessionLimit;
@@ -208,11 +209,16 @@ class SessionLimitsRequest {
   final Duration? dailyRemaining;
   final Duration? checkInInterval;
 
+  /// Per-motor share (0..1) of [intensityCap], by channel; 0 = off. Null when
+  /// the connected device has one motor or no per-motor settings apply.
+  final List<double>? channelShares;
+
   JsonMap toWire() => <String, Object?>{
     'sessionLimitMs': sessionLimit.inMilliseconds,
     'intensityCap': intensityCap,
     'dailyRemainingMs': dailyRemaining?.inMilliseconds,
     'breakReminderIntervalMs': checkInInterval?.inMilliseconds,
+    if (channelShares != null) 'channelShares': channelShares,
   };
 
   /// Build the request from the effective limits and today's cumulative use
@@ -221,6 +227,7 @@ class SessionLimitsRequest {
     required SafetyLimits effective,
     required Duration usedToday,
     required Duration? checkInInterval,
+    List<double>? channelShares,
   }) {
     final int? daily = effective.dailyLimitMinutes;
     Duration? remaining;
@@ -238,6 +245,7 @@ class SessionLimitsRequest {
       intensityCap: effective.intensityCapPercent / 100,
       dailyRemaining: remaining,
       checkInInterval: checkInInterval,
+      channelShares: channelShares,
     );
   }
 }

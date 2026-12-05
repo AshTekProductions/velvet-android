@@ -11,6 +11,7 @@ import 'backup_screen.dart';
 import 'connectivity_screen.dart';
 import 'data_screen.dart';
 import 'devices_screen.dart';
+import 'diagnostics_screen.dart';
 import 'display_privacy_screens.dart';
 import 'profiles_screen.dart';
 import 'safety_limits_screen.dart';
@@ -112,6 +113,24 @@ class SettingsScreen extends StatelessWidget {
                   'Version ${services.appInfo.versionName} · privacy · licences · devices · limitations',
               onTap: () => open(const AboutScreen()),
             ),
+            SwitchListTile(
+              key: const ValueKey<String>('diagnostics-switch'),
+              title: const Text('Developer diagnostics'),
+              subtitle: const Text(
+                'Shows device and Bluetooth link details for troubleshooting. '
+                'Stays on this phone; nothing is recorded.',
+              ),
+              value: services.settings.diagnosticsEnabled,
+              onChanged: services.settings.setDiagnosticsEnabled,
+            ),
+            if (services.settings.diagnosticsEnabled)
+              SettingsRow(
+                icon: VelvetIcons.info,
+                title: 'Diagnostics',
+                description:
+                    'Model, channels, link latency, queue and interlocks',
+                onTap: () => open(const DiagnosticsScreen()),
+              ),
           ],
         );
       },

@@ -229,6 +229,7 @@ abstract final class BackupFormat {
     'flow': e.flow.name,
     'createdAt': e.createdAt.millisecondsSinceEpoch,
     'rating': e.rating,
+    if (e.motorCount != null) 'motorCount': e.motorCount,
   };
 
   static FeedbackEvent _eventFromJson(JsonMap m) {
@@ -246,6 +247,7 @@ abstract final class BackupFormat {
         m.readInt('createdAt', min: 0),
       ),
       rating: rating,
+      motorCount: m.readOptionalInt('motorCount', min: 1, max: 8),
     );
   }
 
@@ -268,6 +270,8 @@ abstract final class BackupFormat {
     'liked': e.liked,
     'notes': e.notes,
     'favourite': e.favourite,
+    if (e.channels.isNotEmpty)
+      'channels': e.channels.map((ChannelTrace c) => c.toJson()).toList(),
   };
 
   static SessionEntry _sessionFromJson(JsonMap m) {
@@ -312,6 +316,7 @@ abstract final class BackupFormat {
       liked: m.readOptionalBool('liked'),
       notes: m.readOptionalString('notes', maxLength: 1000),
       favourite: m.readBool('favourite'),
+      channels: ChannelTrace.listFromJson(m['channels'], samples.length),
     );
   }
 }

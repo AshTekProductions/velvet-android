@@ -132,7 +132,7 @@ void main() {
       );
       expect(find.text('Lovense Edge (also Edge 2)'), findsOneWidget);
       expect(
-        find.textContaining('2 vibration motors, driven together'),
+        find.textContaining('2 independently controlled motors'),
         findsWidgets,
       );
       await tester.scrollUntilVisible(find.text('Lovense Glint'), 200);

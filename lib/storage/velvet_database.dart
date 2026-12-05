@@ -23,7 +23,7 @@ class VelvetDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   /// Opens (creating if needed) the database at [path], keyed with [hexKey]
   /// (64 hex chars). Pass null only in tests that use plain SQLite.
@@ -190,6 +190,18 @@ void _migrationV2(Database db) {
   db.execute('CREATE INDEX idx_sessions_profile ON sessions(profile_id);');
 }
 
+/// v3 (Velvet 1.3): multi-motor history. Both columns are nullable and
+/// additive, so every existing row keeps its meaning: sessions without
+/// channel traces are single-motor (or pre-1.3) recordings, and feedback
+/// without a motor count counts fully for every device.
+void _migrationV3(Database db) {
+  db.execute('ALTER TABLE sessions ADD COLUMN channels_json TEXT;');
+  db.execute(
+    'ALTER TABLE feedback_events ADD COLUMN motor_count INTEGER '
+    'CHECK (motor_count IS NULL OR motor_count BETWEEN 1 AND 8);',
+  );
+}
+
 const String _defaultPreferencesJson =
     '{"style":"slowBuild","waveform":"fluctuating","flow":"wave",'
     '"mode":"adaptive","startingIntensityPercent":60}';
@@ -197,4 +209,5 @@ const String _defaultPreferencesJson =
 const List<Migration> defaultMigrations = <Migration>[
   _migrationV1,
   _migrationV2,
+  _migrationV3,
 ];

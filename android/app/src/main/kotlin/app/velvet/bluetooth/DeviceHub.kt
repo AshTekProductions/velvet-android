@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import app.velvet.bluetooth.lovense.LovenseGattAdapter
+import app.velvet.core.LinkDiagnostics
 import app.velvet.core.Cancellable
 import app.velvet.core.DeviceAdapter
 import app.velvet.core.DeviceAdapterListener
@@ -60,6 +61,9 @@ class DeviceHub(
     }
 
     val isConnected: Boolean get() = adapter?.linkState == DeviceLinkState.READY
+
+    /** Link health counters of the connected adapter, for developer diagnostics. */
+    fun linkDiagnostics(): LinkDiagnostics? = adapter?.linkDiagnostics
 
     /** Connect to [address]. Returns an error code, or null when connection started. */
     fun connect(address: String, advertisedName: String?): String? {
@@ -155,6 +159,13 @@ class DeviceHub(
         override fun onAdapterError(code: String) {
             if (adapter !== owner) return
             error = code
+            onChanged()
+        }
+
+        override fun onOutputFault(code: String) {
+            if (adapter !== owner) return
+            // The adapter has already reported the code; end the session now.
+            runtime.onOutputFault()
             onChanged()
         }
     }

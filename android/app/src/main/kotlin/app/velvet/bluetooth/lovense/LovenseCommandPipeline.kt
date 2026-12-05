@@ -1,6 +1,7 @@
 package app.velvet.bluetooth.lovense
 
 import app.velvet.core.Cancellable
+import app.velvet.core.LinkDiagnostics
 import app.velvet.core.Scheduler
 import app.velvet.core.StopConfirmation
 
@@ -13,20 +14,28 @@ fun interface LovenseTransport {
 enum class LovenseQuery { DEVICE_TYPE, BATTERY }
 
 /**
- * Serialises Lovense commands over one characteristic (Android allows one
- * outstanding GATT operation) and correlates replies.
+ * The one place where Velvet schedules Lovense commands, correlates replies
+ * and recovers from errors. Android allows one outstanding GATT operation, and
+ * Lovense answers every command with an unlabelled "OK;", so commands are
+ * strictly serialised and each reply belongs to the write before it.
  *
- * A level or a stop may need several writes (one per motor on two-motor
- * models, see [OutputScheme]); each write is answered by its own "OK;".
+ * Output is a frame: one step per channel (see [OutputScheme]). The pipeline
+ * keeps what each channel was last confirmed at, and writes only channels
+ * whose wanted value differs, so unchanged motors cost no traffic.
  *
  * Guarantees:
- *  - Stop has absolute priority. It drops queued output and queries, preempts
- *    an in-flight command as soon as the radio allows, and retries each part.
+ *  - Stop has absolute priority. It cancels queued output and queries,
+ *    preempts an in-flight command as soon as the radio allows, and retries
+ *    each part. Stops are never smoothed or delayed.
  *  - A stop is reported ACKNOWLEDGED only if every part was acknowledged;
  *    COMMAND_SENT if every part was written but not all acknowledged;
  *    otherwise UNCONFIRMED. Never more than the evidence supports.
- *  - Output is coalesced: only the newest requested level is ever sent.
- *  - Output is gated by a session token; stop revokes it, so a stale level can
+ *  - Output is coalesced: only the newest frame is pursued.
+ *  - During a session, any output write that cannot be started, fails, or is
+ *    not acknowledged in time is an output fault: output is refused from then
+ *    on and [onOutputFault] is called once, so the session ends and stops
+ *    every motor. Nothing is retried silently.
+ *  - Output is gated by a session token; stop revokes it, so a stale frame can
  *    never be written after a stop.
  *  - Queues are bounded and every operation completes within a bounded time.
  *
@@ -36,20 +45,19 @@ class LovenseCommandPipeline(
     private val scheduler: Scheduler,
     private val transport: LovenseTransport,
     private val onUnsolicitedBattery: (Int) -> Unit,
+    private val onOutputFault: (String) -> Unit = {},
 ) {
     private enum class Kind { LEVEL, QUERY, STOP }
 
     private class InFlight(
         val kind: Kind,
-        val query: LovenseQuery?,
-        val step: Int,
+        val query: LovenseQuery? = null,
+        val write: LovenseProtocol.PlannedWrite? = null,
         val part: Int = 0,
-        val parts: Int = 1,
         var writeDone: Boolean = false,
         var timeout: Cancellable? = null,
-    ) {
-        val isLastPart: Boolean get() = part == parts - 1
-    }
+        var startedAtMs: Long = 0,
+    )
 
     private class PendingQuery(val query: LovenseQuery, val callback: (String?) -> Unit)
 
@@ -58,21 +66,26 @@ class LovenseCommandPipeline(
      * before that, only identification and battery queries are ever sent.
      */
     var outputScheme: OutputScheme? = null
+        set(value) {
+            field = value
+            confirmed = IntArray(value?.let(LovenseProtocol::channelCount) ?: 0) { UNKNOWN }
+        }
+
+    /** Channels the identified model has, or 0 before identification. */
+    val channelCount: Int get() = confirmed.size
 
     private var acceptedToken = NO_TOKEN
-    private var pendingLevel: Int? = null
-    private var sentLevel: Int? = null
-
-    /** Level whose parts are currently being written, and the next part to write. */
-    private var sequenceStep: Int? = null
-    private var sequencePart = 0
+    private var wanted: IntArray? = null
+    private var confirmed = IntArray(0)
+    private var faulted = false
+    private var lastWasLevel = false
 
     private val queries = ArrayDeque<PendingQuery>()
     private var activeQuery: PendingQuery? = null
     private var inFlight: InFlight? = null
     private val stopCallbacks = mutableListOf<(StopConfirmation) -> Unit>()
     private var stopRequested = false
-    private var stopCommands: List<ByteArray> = emptyList()
+    private var stopWrites: List<LovenseProtocol.PlannedWrite> = emptyList()
     private var stopPart = 0
     private var stopPartAttempts = 0
     private var stopWritten = BooleanArray(0)
@@ -84,27 +97,78 @@ class LovenseCommandPipeline(
     /** "OK" replies still owed by commands we stopped waiting for. */
     private var unansweredOk = 0
 
-    /** Count of output requests rejected because their token was stale. Exposed for tests. */
+    /** Count of output requests rejected (stale token, wrong size, after a fault). Exposed for tests. */
     var rejectedStaleCommands: Int = 0
         private set
 
-    /** The level every motor was last set to, or null if unknown or mixed. */
-    val lastSentLevel: Int? get() = sentLevel
+    private var lastAckLatency: Long? = null
+    private var averageAckLatency: Double? = null
+    private var maxAckLatency: Long? = null
+    private var acknowledged = 0L
+    private var ackFailures = 0L
+    private var writeFailures = 0L
+    private var supersededFrames = 0L
+
+    /** Link health counters for diagnostics. Firmware is filled in by the adapter. */
+    fun diagnostics(firmware: Int?): LinkDiagnostics = LinkDiagnostics(
+        firmware = firmware,
+        lastAckLatencyMs = lastAckLatency,
+        averageAckLatencyMs = averageAckLatency?.toLong(),
+        maxAckLatencyMs = maxAckLatency,
+        acknowledgedCommands = acknowledged,
+        acknowledgementFailures = ackFailures,
+        writeFailures = writeFailures,
+        supersededFrames = supersededFrames,
+        queueDepth = queries.size + (if (wanted != null) 1 else 0) + (if (inFlight != null) 1 else 0) +
+            (if (stopRequested) stopWrites.size - stopPart else 0),
+        outputFaulted = faulted,
+    )
+
+    private fun noteAck(current: InFlight) {
+        val latency = scheduler.nowElapsedMs() - current.startedAtMs
+        acknowledged++
+        lastAckLatency = latency
+        averageAckLatency = averageAckLatency?.let { it * 0.8 + latency * 0.2 } ?: latency.toDouble()
+        if (latency > (maxAckLatency ?: -1)) maxAckLatency = latency
+    }
+
+    /** Writes sent for output frames, for traffic tests. */
+    var levelWrites: Int = 0
+        private set
+
+    /** The value every channel was last confirmed at, or null if unknown or mixed. */
+    val lastSentLevel: Int?
+        get() = confirmed.firstOrNull()?.takeIf { v -> v != UNKNOWN && confirmed.all { it == v } }
+
+    /** Last confirmed value per channel (-1 = unknown). */
+    fun confirmedFrame(): IntArray = confirmed.copyOf()
 
     fun beginSession(token: Long) {
         require(token != NO_TOKEN)
         acceptedToken = token
         unansweredOk = 0
+        faulted = false
+        // The device may have been changed since we last knew; send the first frame in full.
+        confirmed.fill(UNKNOWN)
     }
 
-    fun setLevel(token: Long, step: Int) {
-        if (closed || stopRequested || token == NO_TOKEN || token != acceptedToken || outputScheme == null) {
+    /** Request one step per channel. */
+    fun setOutput(token: Long, steps: List<Int>) {
+        val scheme = outputScheme
+        if (closed || stopRequested || faulted || token == NO_TOKEN || token != acceptedToken ||
+            scheme == null || steps.size != channelCount
+        ) {
             rejectedStaleCommands++
             return
         }
-        pendingLevel = step.coerceIn(0, LovenseProtocol.MAX_VIBRATE_STEP)
+        // An unfinished older frame is obsolete: it is dropped, never sent late.
+        if (wanted != null) supersededFrames++
+        wanted = IntArray(steps.size) { steps[it].coerceIn(0, LovenseProtocol.MAX_VIBRATE_STEP) }
         pump()
     }
+
+    /** Every channel at the same [step]. */
+    fun setLevel(token: Long, step: Int) = setOutput(token, List(channelCount.coerceAtLeast(1)) { step })
 
     fun query(query: LovenseQuery, callback: (String?) -> Unit) {
         if (closed || stopRequested || queries.size >= MAX_QUEUED_QUERIES) {
@@ -117,8 +181,7 @@ class LovenseCommandPipeline(
 
     fun stop(onComplete: (StopConfirmation) -> Unit) {
         acceptedToken = NO_TOKEN
-        pendingLevel = null
-        sequenceStep = null
+        wanted = null
         val scheme = outputScheme
         if (closed || scheme == null) {
             // Never send speculative commands to an unidentified device.
@@ -128,11 +191,11 @@ class LovenseCommandPipeline(
         stopCallbacks += onComplete
         if (stopRequested) return
         stopRequested = true
-        stopCommands = LovenseProtocol.stopCommands(scheme)
+        stopWrites = LovenseProtocol.stopWrites(scheme)
         stopPart = 0
         stopPartAttempts = 0
-        stopWritten = BooleanArray(stopCommands.size)
-        stopAcked = BooleanArray(stopCommands.size)
+        stopWritten = BooleanArray(stopWrites.size)
+        stopAcked = BooleanArray(stopWrites.size)
         failQueries()
         val current = inFlight
         if (current != null && current.kind != Kind.STOP && current.writeDone) {
@@ -149,23 +212,16 @@ class LovenseCommandPipeline(
         current.timeout?.cancel()
         if (!success) {
             inFlight = null
+            writeFailures++
             when (current.kind) {
                 Kind.STOP -> retryOrAdvanceStop()
                 Kind.QUERY -> completeActiveQuery(null)
-                Kind.LEVEL -> {
-                    // State of the motors is now unknown; the next request resends everything.
-                    sentLevel = null
-                    sequenceStep = null
-                }
+                Kind.LEVEL -> fault(FAULT_WRITE_FAILED, current)
             }
             pump()
             return
         }
-        when (current.kind) {
-            Kind.LEVEL -> sentLevel = if (current.isLastPart) current.step else null
-            Kind.STOP -> stopWritten[current.part] = true
-            Kind.QUERY -> Unit
-        }
+        if (current.kind == Kind.STOP) stopWritten[current.part] = true
         if (stopRequested && current.kind != Kind.STOP) {
             abandonInFlight()
             pump()
@@ -199,8 +255,7 @@ class LovenseCommandPipeline(
         if (closed) return
         closed = true
         acceptedToken = NO_TOKEN
-        pendingLevel = null
-        sequenceStep = null
+        wanted = null
         inFlight?.timeout?.cancel()
         inFlight = null
         failQueries()
@@ -219,13 +274,18 @@ class LovenseCommandPipeline(
         if (current != null && current.writeDone && matches(current, line)) {
             current.timeout?.cancel()
             inFlight = null
+            noteAck(current)
             when (current.kind) {
                 Kind.STOP -> {
                     stopAcked[current.part] = true
+                    stopWrites[current.part].channels.forEach { confirmed[it] = 0 }
                     advanceStop()
                 }
                 Kind.QUERY -> completeActiveQuery(line)
-                Kind.LEVEL -> levelPartDone(current)
+                Kind.LEVEL -> {
+                    val w = current.write!!
+                    w.channels.forEachIndexed { i, ch -> confirmed[ch] = w.values[i] }
+                }
             }
             pump()
             return
@@ -245,30 +305,33 @@ class LovenseCommandPipeline(
     private fun onReplyTimeout(current: InFlight) {
         if (inFlight !== current) return
         inFlight = null
+        if (current.writeDone && current.kind != Kind.QUERY) ackFailures++
         when (current.kind) {
             Kind.STOP -> {
                 if (current.writeDone) noteUnansweredOk()
                 retryOrAdvanceStop()
             }
             Kind.QUERY -> completeActiveQuery(null)
-            Kind.LEVEL -> if (current.writeDone) {
-                noteUnansweredOk()
-                levelPartDone(current)
-            } else {
-                sentLevel = null
-                sequenceStep = null
+            Kind.LEVEL -> {
+                if (current.writeDone) noteUnansweredOk()
+                fault(if (current.writeDone) FAULT_UNACKNOWLEDGED else FAULT_WRITE_FAILED, current)
             }
         }
         pump()
     }
 
-    private fun levelPartDone(current: InFlight) {
-        if (sequenceStep != current.step) return
-        if (current.isLastPart) {
-            sequenceStep = null
-        } else {
-            sequencePart = current.part + 1
-        }
+    /**
+     * An output write was not delivered or not acknowledged. The channels it
+     * covered are now unknown, output is refused until the next session, and
+     * the owner is told once so it can end the session and stop every motor.
+     */
+    private fun fault(code: String, current: InFlight) {
+        current.write?.channels?.forEach { confirmed[it] = UNKNOWN }
+        wanted = null
+        if (faulted || acceptedToken == NO_TOKEN) return
+        faulted = true
+        acceptedToken = NO_TOKEN
+        onOutputFault(code)
     }
 
     private fun noteUnansweredOk() {
@@ -278,38 +341,41 @@ class LovenseCommandPipeline(
     private fun pump() {
         if (closed || inFlight != null) return
         if (stopRequested) {
-            if (stopCallbacks.isNotEmpty() && stopPart < stopCommands.size) {
-                send(InFlight(Kind.STOP, null, 0, stopPart, stopCommands.size), stopCommands[stopPart])
+            if (stopCallbacks.isNotEmpty() && stopPart < stopWrites.size) {
+                send(InFlight(Kind.STOP, write = stopWrites[stopPart], part = stopPart), stopWrites[stopPart].bytes)
             }
             return
         }
-        val scheme = outputScheme
-        val requested = pendingLevel
-        if (requested != null && scheme != null) {
-            pendingLevel = null
-            if (requested != sequenceStep && !(sequenceStep == null && requested == sentLevel)) {
-                // A newer level replaces any half-written one, starting from the first motor.
-                sequenceStep = requested
-                sequencePart = 0
+        // Let a waiting query through between output writes, so a busy pattern
+        // can never starve battery reads.
+        if (!(lastWasLevel && queries.isNotEmpty())) {
+            val scheme = outputScheme
+            val want = wanted
+            if (want != null && scheme != null) {
+                val next = LovenseProtocol.nextWrite(scheme, want, confirmed)
+                if (next == null) {
+                    wanted = null
+                } else {
+                    lastWasLevel = true
+                    levelWrites++
+                    send(InFlight(Kind.LEVEL, write = next), next.bytes)
+                    return
+                }
             }
         }
-        val step = sequenceStep
-        if (step != null && scheme != null) {
-            val commands = LovenseProtocol.outputCommands(scheme, step)
-            send(InFlight(Kind.LEVEL, null, step, sequencePart, commands.size), commands[sequencePart])
-            return
-        }
+        lastWasLevel = false
         val next = queries.removeFirstOrNull() ?: return
         activeQuery = next
         val bytes = when (next.query) {
             LovenseQuery.DEVICE_TYPE -> LovenseProtocol.DEVICE_TYPE_QUERY
             LovenseQuery.BATTERY -> LovenseProtocol.BATTERY_QUERY
         }
-        send(InFlight(Kind.QUERY, next.query, 0), bytes)
+        send(InFlight(Kind.QUERY, query = next.query), bytes)
     }
 
     private fun send(command: InFlight, bytes: ByteArray) {
         if (command.kind == Kind.STOP) stopPartAttempts++
+        command.startedAtMs = scheduler.nowElapsedMs()
         inFlight = command
         val started = try {
             transport.write(bytes)
@@ -339,7 +405,7 @@ class LovenseCommandPipeline(
     private fun advanceStop() {
         stopPart++
         stopPartAttempts = 0
-        if (stopPart >= stopCommands.size) finishStop(stopResult()) else pump()
+        if (stopPart >= stopWrites.size) finishStop(stopResult()) else pump()
     }
 
     private fun stopResult(): StopConfirmation = when {
@@ -351,7 +417,6 @@ class LovenseCommandPipeline(
     private fun finishStop(result: StopConfirmation) {
         if (!stopRequested) return
         stopRequested = false
-        if (result != StopConfirmation.UNCONFIRMED) sentLevel = 0
         val callbacks = stopCallbacks.toList()
         stopCallbacks.clear()
         callbacks.forEach { it(result) }
@@ -363,7 +428,11 @@ class LovenseCommandPipeline(
         inFlight = null
         when (current.kind) {
             Kind.QUERY -> completeActiveQuery(null)
-            Kind.LEVEL -> if (current.writeDone) noteUnansweredOk()
+            Kind.LEVEL -> {
+                // Its value may or may not have been applied.
+                current.write?.channels?.forEach { confirmed[it] = UNKNOWN }
+                if (current.writeDone) noteUnansweredOk()
+            }
             Kind.STOP -> Unit
         }
     }
@@ -386,15 +455,25 @@ class LovenseCommandPipeline(
 
     companion object {
         const val NO_TOKEN = 0L
+        const val UNKNOWN = -1
         const val MAX_QUEUED_QUERIES = 4
 
         /** Attempts per stop part (each motor's stop is retried independently). */
         const val MAX_STOP_ATTEMPTS = 2
         const val WRITE_TIMEOUT_MS = 1_000L
-        const val LEVEL_REPLY_TIMEOUT_MS = 250L
+
+        /**
+         * An output write not acknowledged within this time is a fault that ends
+         * the session. Generous, so ordinary radio delays don't end sessions;
+         * Pineapples never waits for it (stop preempts).
+         */
+        const val LEVEL_REPLY_TIMEOUT_MS = 1_000L
         const val QUERY_REPLY_TIMEOUT_MS = 500L
         const val STOP_REPLY_TIMEOUT_MS = 1_000L
         const val MAX_LINE_LENGTH = 64
         const val MAX_UNANSWERED_TRACKED = 3
+
+        const val FAULT_UNACKNOWLEDGED = "COMMAND_UNACKNOWLEDGED"
+        const val FAULT_WRITE_FAILED = "COMMAND_WRITE_FAILED"
     }
 }

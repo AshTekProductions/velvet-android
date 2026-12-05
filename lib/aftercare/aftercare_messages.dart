@@ -110,7 +110,7 @@ abstract final class AftercareMessages {
     StopReason.dailyLimit => 'Daily limit reached',
     StopReason.phoneBatteryLow => 'Phone battery low',
     StopReason.connectionLost => 'Connection lost',
-    StopReason.deviceError => 'Device error',
+    StopReason.deviceError => 'Device stopped responding to commands',
     StopReason.serviceUnavailable => 'Stopped by Android',
     StopReason.appTerminated => 'Velvet was closed',
     StopReason.dataWipe => 'Data wiped',

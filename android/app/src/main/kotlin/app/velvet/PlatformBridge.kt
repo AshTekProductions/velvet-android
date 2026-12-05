@@ -155,6 +155,7 @@ class PlatformBridge(private val activity: MainActivity) {
         try {
             when (call.method) {
                 "getState" -> core.currentState { result.success(it) }
+                "diagnostics" -> core.diagnostics { result.success(it) }
                 "deviceCatalogue" -> result.success(
                     LovenseModels.ALL.map { m ->
                         mapOf(
@@ -163,6 +164,13 @@ class PlatformBridge(private val activity: MainActivity) {
                             "alsoCovers" to m.alsoCovers,
                             "status" to m.status.name,
                             "vibrationMotors" to m.vibrationMotors,
+                            "channels" to m.channels.mapIndexed { i, c ->
+                                mapOf(
+                                    "label" to c.label,
+                                    "address" to m.channelAddresses[i],
+                                    "placement" to c.placement,
+                                )
+                            },
                             "minFirmware" to m.minFirmware,
                             "notes" to m.notes,
                         )
@@ -226,6 +234,7 @@ class PlatformBridge(private val activity: MainActivity) {
             sessionName = call.argument<String>("name")!!,
             spec = SessionCodec.specFromMap(call.argument<Map<String, Any?>>("spec")!!),
             limits = SessionCodec.limitsFromMap(call.argument<Map<String, Any?>>("limits")!!),
+            transition = SessionCodec.transitionFrom(call.argument<String>("transition")),
         )
         core.startSession(request) { outcome ->
             when (outcome) {

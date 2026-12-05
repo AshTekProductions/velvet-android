@@ -15,6 +15,7 @@ import '../storage/outbox_ingestor.dart';
 import '../storage/profile_repository.dart';
 import '../storage/session_repository.dart';
 import 'core_state.dart';
+import 'session_preferences.dart';
 import 'pattern_spec.dart';
 
 /// A wellbeing check-in waiting for a response.
@@ -232,7 +233,28 @@ class SessionController extends ChangeNotifier {
     effective: _profiles.effectiveLimits(_settings.safety),
     usedToday: usedToday(),
     checkInInterval: _settings.wellbeing.checkInInterval,
+    channelShares: channelSharesFor(_profiles.active, _state.device),
   );
+
+  /// Motors of the connected, identified device (1 for single-motor), or null
+  /// with no device. Used so learning knows which motor layout feedback is about.
+  int? get connectedMotorCount {
+    final DeviceCapabilities? caps = _state.device.capabilities;
+    if (caps == null) return null;
+    return caps.channels.isEmpty ? 1 : caps.channels.length;
+  }
+
+  /// The active profile's per-motor shares for the connected device, or null
+  /// for single-motor devices. Learned preferences never touch these: they are
+  /// explicit user limits, enforced natively below the overall cap.
+  static List<double>? channelSharesFor(Profile profile, DeviceState device) {
+    final int count = device.capabilities?.channels.length ?? 0;
+    if (count < 2) return null;
+    return profile.preferences
+        .channelsFor(device.modelCode, count)
+        .map((ChannelSetting s) => s.share)
+        .toList(growable: false);
+  }
 
   PatternSpec buildSpec(Profile profile, {PatternSpec? replay}) {
     final int seed = _random.nextInt(1 << 30);
@@ -242,7 +264,11 @@ class SessionController extends ChangeNotifier {
         ? _learner.adaptiveTarget(
             start,
             profile.preferences.style,
-            _profiles.learnedWeightsFor(profile.id, now: _clock()),
+            _profiles.learnedWeightsFor(
+              profile.id,
+              now: _clock(),
+              motorCount: connectedMotorCount,
+            ),
           )
         : start;
     return PatternSpec(
@@ -266,6 +292,7 @@ class SessionController extends ChangeNotifier {
       name: name,
       spec: spec,
       limits: limits,
+      transition: profile.preferences.transition,
     );
     if (outcome is StartAccepted) {
       _confirmBeforeNextStart = false;
@@ -301,7 +328,11 @@ class SessionController extends ChangeNotifier {
     _recordLive(FeedbackKind.neverAgain);
     final PatternSpec next = _learner.alternative(
       spec,
-      _profiles.learnedWeightsFor(_profiles.active.id, now: _clock()),
+      _profiles.learnedWeightsFor(
+        _profiles.active.id,
+        now: _clock(),
+        motorCount: connectedMotorCount,
+      ),
       _random,
     );
     await _core.updateSpec(next);
@@ -314,7 +345,11 @@ class SessionController extends ChangeNotifier {
     await _core.updateSpec(
       _learner.alternative(
         spec,
-        _profiles.learnedWeightsFor(_profiles.active.id, now: _clock()),
+        _profiles.learnedWeightsFor(
+          _profiles.active.id,
+          now: _clock(),
+          motorCount: connectedMotorCount,
+        ),
         _random,
       ),
     );
@@ -331,6 +366,7 @@ class SessionController extends ChangeNotifier {
         waveform: spec.waveform,
         flow: spec.flow,
         createdAt: _clock(),
+        motorCount: connectedMotorCount,
       ),
       // Not linked: the running session is not in the archive yet.
     );
@@ -358,6 +394,7 @@ class SessionController extends ChangeNotifier {
             flow: spec.flow,
             createdAt: now,
             rating: rating,
+            motorCount: entry.motorCount,
           ),
           sessionId: entry.id,
         );
@@ -371,6 +408,7 @@ class SessionController extends ChangeNotifier {
             waveform: spec.waveform,
             flow: spec.flow,
             createdAt: now,
+            motorCount: entry.motorCount,
           ),
           sessionId: entry.id,
         );
@@ -391,6 +429,7 @@ class SessionController extends ChangeNotifier {
         waveform: spec.waveform,
         flow: spec.flow,
         createdAt: _clock(),
+        motorCount: entry.motorCount,
       ),
       sessionId: entry.id,
     );
@@ -418,7 +457,8 @@ class SessionController extends ChangeNotifier {
     if (last != null &&
         last.sessionLimit == next.sessionLimit &&
         last.intensityCap == next.intensityCap &&
-        last.checkInInterval == next.checkInInterval) {
+        last.checkInInterval == next.checkInInterval &&
+        listEquals(last.channelShares, next.channelShares)) {
       return;
     }
     _lastSentLimits = next;

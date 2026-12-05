@@ -71,6 +71,54 @@ object LovenseProtocol {
 
     fun stopCommands(scheme: OutputScheme): List<ByteArray> = outputCommands(scheme, 0)
 
+    /** Independently addressable vibration channels of [scheme]. */
+    fun channelCount(scheme: OutputScheme): Int = when (scheme) {
+        OutputScheme.SINGLE -> 1
+        OutputScheme.DUAL, OutputScheme.FLEXER_MPLY -> 2
+    }
+
+    /** One write and the channels (with the values) it sets. Answered by "OK;". */
+    class PlannedWrite(val bytes: ByteArray, val channels: IntArray, val values: IntArray) {
+        val text: String get() = String(bytes, Charsets.US_ASCII)
+    }
+
+    /**
+     * The next write needed to bring the device from [confirmed] (-1 = unknown)
+     * to [wanted], or null if nothing differs. Channels already at their value
+     * are never rewritten, so an unchanged motor costs no Bluetooth traffic.
+     */
+    fun nextWrite(scheme: OutputScheme, wanted: IntArray, confirmed: IntArray): PlannedWrite? {
+        val n = channelCount(scheme)
+        require(wanted.size == n && confirmed.size == n) { "frame size mismatch" }
+        wanted.forEach { require(it in 0..MAX_VIBRATE_STEP) { "step out of range" } }
+        fun ascii(s: String) = s.toByteArray(Charsets.US_ASCII)
+        return when (scheme) {
+            OutputScheme.SINGLE ->
+                if (wanted[0] == confirmed[0]) null
+                else PlannedWrite(ascii("Vibrate:${wanted[0]};"), intArrayOf(0), intArrayOf(wanted[0]))
+            OutputScheme.DUAL -> {
+                val i = (0 until n).firstOrNull { wanted[it] != confirmed[it] } ?: return null
+                PlannedWrite(ascii("Vibrate${i + 1}:${wanted[i]};"), intArrayOf(i), intArrayOf(wanted[i]))
+            }
+            OutputScheme.FLEXER_MPLY ->
+                if (wanted.contentEquals(confirmed)) null
+                // One packet always carries both vibrators; finger motion is always 0.
+                else PlannedWrite(ascii("Mply:${wanted[0]}:${wanted[1]}:0;"), intArrayOf(0, 1), wanted.copyOf())
+        }
+    }
+
+    /** The writes that stop every channel, each with the channels it covers. */
+    fun stopWrites(scheme: OutputScheme): List<PlannedWrite> {
+        val n = channelCount(scheme)
+        val unknown = IntArray(n) { -1 }
+        return when (scheme) {
+            OutputScheme.DUAL -> List(n) { i ->
+                PlannedWrite("Vibrate${i + 1}:0;".toByteArray(Charsets.US_ASCII), intArrayOf(i), intArrayOf(0))
+            }
+            else -> listOf(nextWrite(scheme, IntArray(n), unknown)!!)
+        }
+    }
+
     fun vibrate(step: Int): ByteArray {
         require(step in 0..MAX_VIBRATE_STEP) { "step out of range" }
         return "Vibrate:$step;".toByteArray(Charsets.US_ASCII)

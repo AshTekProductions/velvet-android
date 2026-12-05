@@ -29,9 +29,20 @@ data class DeviceCapabilities(
     val verifiedDeviceSideTimeout: Boolean,
     /** True only after physical failure-behaviour testing. Never set from protocol docs alone. */
     val safetyValidated: Boolean,
-    /** Vibration motors Velvet drives (together, at one level). */
-    val vibrationMotors: Int = 1,
-)
+    /**
+     * Independently addressable outputs, in frame order. Defaults to one
+     * vibration channel, which is how every single-motor device is described.
+     */
+    val channels: List<ActuatorChannel> = ActuatorChannel.single(maxIntensityStep),
+) {
+    init {
+        require(channels.isNotEmpty() && channels.size <= MAX_ACTUATOR_CHANNELS) { "bad channel count" }
+        require(channels.withIndex().all { (i, c) -> c.index == i }) { "channels must be in frame order" }
+    }
+
+    /** Vibration motors Velvet drives. */
+    val vibrationMotors: Int get() = channels.count { it.kind == ActuatorKind.VIBRATION }
+}
 
 data class DeviceDescriptor(
     val address: String,
@@ -51,13 +62,20 @@ interface DeviceAdapterListener {
     fun onConnectionLost()
 
     fun onAdapterError(code: String)
+
+    /**
+     * An output command was not delivered or not acknowledged during a session
+     * (for example one motor of two stopped answering). The session must end:
+     * the device state is no longer known.
+     */
+    fun onOutputFault(code: String)
 }
 
 /**
  * Contract every device integration implements. All methods must be called
  * on the [Scheduler] thread.
  *
- * Output gating: an adapter accepts [setIntensity] only for the token passed
+ * Output gating: an adapter accepts [setOutput] only for the token passed
  * to the most recent [beginSession]. [stop] revokes the token and clears all
  * pending output, so a stale command can never be transmitted after stopping.
  */
@@ -70,13 +88,20 @@ interface DeviceAdapter {
 
     var listener: DeviceAdapterListener?
 
+    /** Link health for developer diagnostics, or null if not available. */
+    val linkDiagnostics: LinkDiagnostics? get() = null
+
     fun connect()
 
     /** Authorise output for the session identified by [token]. */
     fun beginSession(token: Long)
 
-    /** Request an output step. Ignored unless [token] is the authorised token. */
-    fun setIntensity(token: Long, step: Int)
+    /**
+     * Request one step per channel, in [DeviceCapabilities.channels] order.
+     * Ignored unless [token] is the authorised token. Adapters send only what
+     * changed and report delivery problems via [DeviceAdapterListener.onOutputFault].
+     */
+    fun setOutput(token: Long, steps: List<Int>)
 
     /**
      * Highest-priority stop. Revokes output authorisation, drops queued

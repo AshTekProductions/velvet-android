@@ -60,7 +60,17 @@ class SessionDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Center(child: StarRating(value: e.rating, size: 24)),
                   const SizedBox(height: 14),
+                  if (e.channels.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        'Strongest motor at each moment',
+                        style: VelvetStyle.of(context).text.caption,
+                      ),
+                    ),
                   ActivityGraph(samples: e.samples, interval: e.sampleInterval),
+                  for (final ChannelTrace c in e.channels)
+                    _ChannelGraph(trace: c, interval: e.sampleInterval),
                 ],
               ),
               second: Column(
@@ -192,6 +202,38 @@ class SessionDetailsScreen extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// One motor's recorded output, for sessions on multi-motor devices.
+class _ChannelGraph extends StatelessWidget {
+  const _ChannelGraph({required this.trace, required this.interval});
+  final ChannelTrace trace;
+  final Duration interval;
+
+  @override
+  Widget build(BuildContext context) {
+    final VelvetStyle style = VelvetStyle.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            '${trace.label} · peak ${trace.peakPercent}% · '
+            'average ${trace.averagePercent}%',
+            style: style.text.caption,
+          ),
+          const SizedBox(height: 4),
+          ActivityGraph(
+            samples: trace.samples,
+            interval: interval,
+            showAxes: false,
+            height: 56,
+          ),
+        ],
+      ),
     );
   }
 }

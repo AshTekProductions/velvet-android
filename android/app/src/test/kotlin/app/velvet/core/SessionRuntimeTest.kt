@@ -33,6 +33,7 @@ class SessionRuntimeTest {
             override fun onBatteryLevel(percent: Int) = Unit
             override fun onConnectionLost() = runtime.onConnectionLost()
             override fun onAdapterError(code: String) = Unit
+            override fun onOutputFault(code: String) = runtime.onOutputFault()
         }
         runtime.listener = object : SessionRuntime.Listener {
             override fun onSnapshot(snapshot: SessionSnapshot) {
