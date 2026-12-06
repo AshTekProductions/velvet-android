@@ -66,7 +66,7 @@ enum class SessionMode { ADAPTIVE, SADISTIC }
  * Where a session's requested levels come from. [MUSIC] follows Resonance's
  * analysis of the music being heard; it is governed by the same caps, limits
  * and stops as a pattern, and is allowed only on the simulated device until
- * physically validated (see [SafetyController.MUSIC_ON_PHYSICAL_DEVICES]).
+ * physically validated (see [SafetyController.musicAllowed]).
  */
 enum class PatternSource { PATTERN, MUSIC }
 

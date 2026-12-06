@@ -81,5 +81,5 @@ String refusalText(StartRefusal reason) => switch (reason) {
     'Your safety limits need attention in Settings.',
   StartRefusal.updateInProgress => 'A software update is in progress. Finish or cancel it in Settings › Software updates first.',
   StartRefusal.noOutputEnabled => 'Every motor of this device is switched off in Preferences › Motors. Switch at least one on to start.',
-  StartRefusal.musicNeedsSimulatedDevice => 'Follow music is only available with the simulated device in this build. It has not been validated on a physical device.',
+  StartRefusal.musicNeedsSimulatedDevice => 'Follow music is locked for this device until its stop has been checked on the device itself. It works with the simulated device.',
 };

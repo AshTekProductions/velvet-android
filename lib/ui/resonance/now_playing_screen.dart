@@ -6,12 +6,15 @@ import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../../app/app_scope.dart';
 import '../../app/app_services.dart';
+import '../../engine/core_state.dart';
+import '../../engine/pattern_spec.dart';
 import '../../resonance/resonance_controller.dart';
 import '../../resonance/resonance_models.dart';
 import '../components/velvet_button.dart';
 import '../components/velvet_icon.dart';
 import '../components/velvet_page.dart';
 import '../layout/responsive.dart';
+import '../screens/session_launcher.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
 import 'resonance_widgets.dart';
@@ -75,9 +78,6 @@ class NowPlayingScreen extends StatelessWidget {
               );
             },
           );
-          final bool simulated =
-              services.sessions.device.simulated &&
-              services.sessions.device.isReady;
           final Widget controls = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -159,33 +159,7 @@ class NowPlayingScreen extends StatelessWidget {
               ),
               const SilentToggle(),
               const SizedBox(height: 6),
-              Semantics(
-                container: true,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    VelvetIcon(
-                      simulated ? VelvetIcons.info : VelvetIcons.lock,
-                      size: 18,
-                      color: simulated
-                          ? VelvetColors.warning
-                          : VelvetColors.muted,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        simulated
-                            ? 'Follow Music: ready with the simulated device. '
-                                  'Start it from Home; nothing physical moves.'
-                            : 'Follow Music: not available with a real device yet. '
-                                  'It stays off until stopping has been checked on '
-                                  'real hardware. Music never starts a session.',
-                        style: style.text.caption,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _FollowMusicStatus(services: services),
             ],
           );
           return VelvetPage(
@@ -367,4 +341,76 @@ Future<void> showQueueSheet(BuildContext context) {
       },
     );
   });
+}
+
+/// Whether this music can drive a session, in plain words, with the one
+/// action that starts it. Music never starts a session by itself.
+class _FollowMusicStatus extends StatelessWidget {
+  const _FollowMusicStatus({required this.services});
+
+  final AppServices services;
+
+  @override
+  Widget build(BuildContext context) {
+    final VelvetStyle style = VelvetStyle.of(context);
+    final DeviceState d = services.sessions.device;
+    final SessionSnapshot s = services.sessions.session;
+    final bool following = s.isActive && s.spec?.source == PatternSource.music;
+    final bool available = d.followMusicAvailable;
+    final String text;
+    if (following) {
+      text = d.simulated
+          ? 'Following this music on the simulated device. Nothing physical moves.'
+          : 'Following this music on ${d.displayName}.';
+    } else if (s.isActive) {
+      text =
+          'A pattern session is running. End it to follow the music instead.';
+    } else if (!d.isReady) {
+      text =
+          'Follow Music: connect a device first. Music never starts a session.';
+    } else if (d.simulated) {
+      text = 'Follow Music: ready with the simulated device. Nothing physical moves.';
+    } else if (available) {
+      text = 'Follow Music: ready with ${d.displayName}.';
+    } else {
+      text =
+          'Follow Music: locked for ${d.displayName} until its stop has been '
+          'checked on the device (see the physical checklist). '
+          'Simulated device only until then.';
+    }
+    return Semantics(
+      container: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              VelvetIcon(
+                available || following ? VelvetIcons.music : VelvetIcons.lock,
+                size: 18,
+                color: d.simulated ? VelvetColors.warning : VelvetColors.muted,
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(text, style: style.text.caption)),
+            ],
+          ),
+          if (available && !s.isActive && services.resonance.current != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: VelvetButton(
+                key: const ValueKey<String>('now-playing-follow-music'),
+                label: d.simulated
+                    ? 'Follow music (simulated)'
+                    : 'Follow music',
+                icon: VelvetIcons.music,
+                kind: VelvetButtonKind.quiet,
+                onPressed: () =>
+                    unawaited(beginSession(context, followMusic: true)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

@@ -79,7 +79,10 @@ class HomeScreen extends StatelessWidget {
                 ],
                 StatusSummary(services: AppScope.of(context)),
                 const SizedBox(height: 10),
-                _Shortcuts(simulated: device.simulated && device.isReady),
+                _Shortcuts(
+                  followMusic: device.followMusicAvailable,
+                  simulated: device.simulated,
+                ),
               ];
               final Widget? hint = device.isReady
                   ? null
@@ -299,10 +302,11 @@ class _SessionSigil extends StatelessWidget {
 
 /// Secondary actions, kept small so the session sigil stays the focus.
 class _Shortcuts extends StatelessWidget {
-  const _Shortcuts({required this.simulated});
+  const _Shortcuts({required this.followMusic, required this.simulated});
 
-  /// The simulated device is connected: offer the music-following session,
-  /// which is not available for physical devices in this build.
+  /// Offer the music-following session (simulated device, or a model whose
+  /// stop has been physically validated).
+  final bool followMusic;
   final bool simulated;
 
   @override
@@ -321,13 +325,15 @@ class _Shortcuts extends StatelessWidget {
             context,
           ).push(MaterialPageRoute<void>(builder: (_) => const EchoScreen())),
         ),
-        if (simulated)
+        if (followMusic)
           VelvetButton(
-            label: 'Follow music (simulated)',
+            label: simulated ? 'Follow music (simulated)' : 'Follow music',
             icon: VelvetIcons.music,
             kind: VelvetButtonKind.quiet,
             expand: false,
-            semanticLabel: 'Begin a simulated session that follows the music. Nothing physical is controlled.',
+            semanticLabel: simulated
+                ? 'Begin a simulated session that follows the music. Nothing physical is controlled.'
+                : 'Begin a session that follows the music playing in Resonance.',
             onPressed: () =>
                 unawaited(beginSession(context, followMusic: true)),
           ),

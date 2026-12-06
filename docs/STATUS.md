@@ -1,5 +1,9 @@
 # Implementation status, 2026-12-06 (v1.6.0+12, controlled-validation beta)
 
+## Unreleased (branch milestone/1.6-follow-music-physical): Follow Music gate per model
+
+The global `MUSIC_ON_PHYSICAL_DEVICES` switch is replaced by a per-model rule: music may drive a physical device only if its model is `HARDWARE_VALIDATED`. No model is, so nothing changes for users yet. Now Playing states the lock plainly and offers "Follow music" where allowed. `FollowMusicPhysicalPathTest` drives Follow Music through the real Lovense pipeline and a simulated Edge 2 (test-only validated copy): about 15 commands per second, no faults over 60 s, pause gives 0 on both motors, Pineapples stops both within 60 ms (virtual time), disabled motor never moves. Not physical evidence. Unlock checks: `PHYSICAL_VALIDATION.md` section 0.
+
 ## v1.6.0: corrective milestone
 
 **Physical validation: none.** `safetyValidated` stays `false`. Checklist: `PHYSICAL_VALIDATION.md`.

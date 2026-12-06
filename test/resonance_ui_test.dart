@@ -90,6 +90,7 @@ Future<(AppServices, FakeResonanceBridge, FakeCoreBridge)> _services({
 }
 
 void main() {
+  _followMusicGateTests();
   final List<(String, Widget Function(AppServices))> screens =
       <(String, Widget Function(AppServices))>[
         ('Resonance', (_) => const ResonanceScreen()),
@@ -260,4 +261,66 @@ void main() {
       },
     );
   }
+}
+
+void _followMusicGateTests() {
+  DeviceState device({required bool simulated, required bool validated}) =>
+      DeviceState(
+        linkState: DeviceLinkState.ready,
+        modelName: 'Lovense Edge',
+        simulated: simulated,
+        capabilities: DeviceCapabilities(
+          maxIntensityStep: 20,
+          reportsBattery: true,
+          acknowledgesCommands: true,
+          verifiedDeviceSideTimeout: false,
+          safetyValidated: validated,
+        ),
+      );
+
+  Future<void> show(WidgetTester tester, DeviceState d) async {
+    _apply(tester, devices.first);
+    addTearDown(tester.view.reset);
+    final (AppServices s, _, _) = await _services(
+      state: CoreState(
+        session: SessionSnapshot.idle,
+        device: d,
+        phoneBatteryPercent: 80,
+      ),
+    );
+    await tester.pumpWidget(_app(s, const NowPlayingScreen()));
+    await tester.pump();
+  }
+
+  final Finder button = find.byKey(
+    const ValueKey<String>('now-playing-follow-music'),
+  );
+
+  testWidgets(
+    'Follow Music stays locked for a device not physically validated',
+    (WidgetTester tester) async {
+      await show(tester, device(simulated: false, validated: false));
+      expect(find.textContaining('locked for Lovense Edge'), findsOneWidget);
+      expect(button, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Follow Music is offered with the simulated device, labelled as such',
+    (WidgetTester tester) async {
+      await show(tester, device(simulated: true, validated: false));
+      expect(find.textContaining('Nothing physical moves'), findsOneWidget);
+      expect(button, findsOneWidget);
+      expect(find.text('Follow music (simulated)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Follow Music unlocks only once the model is physically validated',
+    (WidgetTester tester) async {
+      await show(tester, device(simulated: false, validated: true));
+      expect(find.textContaining('ready with Lovense Edge'), findsOneWidget);
+      expect(button, findsOneWidget);
+    },
+  );
 }

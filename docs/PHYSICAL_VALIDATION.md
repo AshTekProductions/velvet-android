@@ -8,6 +8,25 @@ Nothing in 1.6.0 has been verified with a physical device. This checklist covers
 - Check that Home does **not** say "Simulated device". A simulated session proves nothing physical.
 - After each test, open Developer diagnostics and use **Save** (or **Copy**) at the end of the page (it leaves out addresses, names and serial numbers). Keep the reports to send with your results. Do not post them publicly.
 
+## 0. Unlocking Follow Music on the Edge 2 (do these first, on 1.6.0)
+
+Follow Music is locked per model. It unlocks for the Edge 2 only when these pass; then the Edge model is marked physically validated in a new build, and nothing else changes. Use normal sessions (not music). Do each 3 times. After each press: Developer diagnostics › Stop lifecycle › **Save**.
+
+| # | Do | Pass | Fail |
+|---|---|---|---|
+| A | Medium session, both motors running, press Pineapples once | Both motors silent within 0.5 s, every time. Stop lifecycle ends "Stop result: ACKNOWLEDGED" or "COMMAND_SENT" | Any motor still running after 0.5 s, or a second press needed |
+| B | Same, intensity raised to maximum with + | As A | As A |
+| C | Same, but press within 1 s of starting | As A | As A |
+| D | Turn the toy off mid-session | Session ends; Velvet never says the device acknowledged the stop | Velvet reports ACKNOWLEDGED |
+
+If a motor runs on past 0.5 s, the saved report shows where the time went: "touch to native" (app), "+N ms … transmitted" (Android Bluetooth), "answered OK" (device). Send the report either way.
+
+**After the unlock build (Follow Music on the Edge 2):** play a track with a clear beat, start Follow music from Now Playing.
+- E: motors pulse with the beat within about a quarter of a second, and both motors are used.
+- F: pause the music: both motors stop within 1 s; resume: they follow again.
+- G: press Pineapples while following: as A.
+- H: 10 minutes of following with no "session ended" error.
+
 ## 1. Emergency stop (release blocker)
 
 For each: start a session at Medium style, wait until both motors are clearly running, then act. Record what you **feel**, what the stopped screen says, and the diagnostics *Stop lifecycle*.

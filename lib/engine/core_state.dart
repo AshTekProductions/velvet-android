@@ -49,7 +49,8 @@ enum StartRefusal {
   /// Per-motor settings switch off every motor of the connected device.
   noOutputEnabled,
 
-  /// "Follow music" runs on the simulated device only until physically validated.
+  /// "Follow music" runs on the simulated device, or on a model whose stop has
+  /// been physically validated.
   musicNeedsSimulatedDevice,
 }
 
@@ -151,6 +152,12 @@ class DeviceState {
 
   bool get isReady =>
       linkState == DeviceLinkState.ready && capabilities != null;
+
+  /// "Follow music" may run: on the simulated device, or on a model whose stop
+  /// has been checked on real hardware. Mirrors native
+  /// `SafetyController.musicAllowed`, which enforces it.
+  bool get followMusicAvailable =>
+      isReady && (simulated || capabilities!.safetyValidated);
 
   /// Name to show the user: identified model, else advertised name.
   String get displayName => modelName ?? advertisedName ?? 'Device';
