@@ -60,6 +60,28 @@ class DataScreen extends StatelessWidget {
           },
         ),
         SettingsRow(
+          icon: VelvetIcons.music,
+          title: 'Remove Music Library',
+          description: 'Resonance folders, tracks, playlists, favourites and play counts. Music files are not touched.',
+          destructive: true,
+          onTap: () async {
+            final bool ok = await confirmAction(
+              context,
+              title: 'Remove the music library?',
+              message:
+                  'Velvet forgets every music folder and track, deletes playlists, favourites, play counts and '
+                  'cached artwork, and gives up access to your music. The music files themselves stay where they are.',
+              confirmLabel: 'Remove library',
+              destructive: true,
+            );
+            if (!ok || !context.mounted) return;
+            await services.resonance.removeLibrary();
+            if (context.mounted) {
+              showVelvetMessage(context, 'Music library removed.');
+            }
+          },
+        ),
+        SettingsRow(
           icon: VelvetIcons.trash,
           title: 'Wipe All Data',
           description: 'Everything on this phone. Returns to first-run setup.',
@@ -70,7 +92,8 @@ class DataScreen extends StatelessWidget {
               title: 'Wipe all data?',
               message:
                   'This stops any session, disconnects your device and permanently deletes history, preferences, '
-                  'profiles, learning, safety settings, device associations and encryption keys on this phone.\n\n'
+                  'profiles, learning, safety settings, device associations, your music library and encryption keys '
+                  'on this phone. Your music files themselves are not touched.\n\n'
                   'Backup files you exported stay wherever you saved them. Android flash storage cannot guarantee '
                   'forensic erasure, but Velvet deletes its encryption keys so the old data cannot be read by Velvet.',
               confirmLabel: 'Wipe everything',

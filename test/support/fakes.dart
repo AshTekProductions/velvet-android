@@ -13,6 +13,10 @@ import 'package:velvet/storage/database_key_store.dart';
 import 'package:velvet/storage/velvet_database.dart';
 import 'package:velvet/updates/update_bridge.dart';
 
+import 'fake_resonance.dart';
+
+export 'fake_resonance.dart';
+
 /// Test-only stand-in for the native core. It records requests and lets
 /// tests push states; it never pretends a real device exists.
 class FakeCoreBridge implements CoreBridge {
@@ -272,8 +276,10 @@ AppServices buildServices({
   FakeSystemBridge? system,
   VelvetDatabase? database,
   FakeUpdateBridge? updates,
+  FakeResonanceBridge? resonance,
 }) => AppServices.compose(
   updateBridge: updates ?? FakeUpdateBridge(),
+  resonanceBridge: resonance ?? FakeResonanceBridge(),
   core: core ?? FakeCoreBridge(),
   system: system ?? FakeSystemBridge(),
   database: database ?? VelvetDatabase.inMemory(),

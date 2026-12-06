@@ -20,6 +20,7 @@ import '../components/velvet_dialogs.dart';
 import '../components/velvet_icon.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
+import '../resonance/resonance_widgets.dart';
 
 /// Active session. Full view follows the mockup; the minimal view hides
 /// graphics and pattern controls but never status, time, batteries,
@@ -204,8 +205,33 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
         _MinimalDetails(sessions: sessions)
       else
         _FullDetails(sessions: sessions, enabled: !stopping),
+      const _MusicStrip(),
     ],
   );
+}
+
+/// Compact music controls at the end of the scrollable details, never near
+/// Pineapples. It controls music only: nothing here touches the session, and
+/// it doesn't open other screens, so Pineapples always stays on screen.
+class _MusicStrip extends StatelessWidget {
+  const _MusicStrip();
+
+  @override
+  Widget build(BuildContext context) {
+    final AppServices services = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: services.resonance,
+      builder: (BuildContext context, _) {
+        if (!services.resonance.enabled || !services.resonance.hasQueue) {
+          return const SizedBox.shrink();
+        }
+        return const Padding(
+          padding: EdgeInsets.only(top: 16),
+          child: MiniPlayer(onOpen: null),
+        );
+      },
+    );
+  }
 }
 
 class _TopBar extends StatelessWidget {

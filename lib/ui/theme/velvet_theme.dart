@@ -131,6 +131,15 @@ ThemeData velvetTheme({
         side: const BorderSide(color: VelvetColors.border),
       ),
     ),
+    chipTheme: ChipThemeData(
+      backgroundColor: const Color(0xCC12070B),
+      selectedColor: VelvetColors.crimsonMuted,
+      checkmarkColor: VelvetColors.silverBright,
+      labelStyle: type.body.copyWith(fontSize: 15),
+      side: const BorderSide(color: VelvetColors.border),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+    ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       color: VelvetColors.crimsonBright,
     ),

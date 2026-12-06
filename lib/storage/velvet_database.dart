@@ -23,7 +23,7 @@ class VelvetDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 4;
 
   /// Opens (creating if needed) the database at [path], keyed with [hexKey]
   /// (64 hex chars). Pass null only in tests that use plain SQLite.
@@ -202,6 +202,72 @@ void _migrationV3(Database db) {
   );
 }
 
+/// v4 (Velvet 1.4): Resonance music library. New tables only; nothing existing
+/// changes. Audio files are never stored: only their content:// URIs, tags and
+/// an artwork cache key. Deleting a source removes its tracks, and with them
+/// their playlist entries.
+void _migrationV4(Database db) {
+  db.execute('''
+    CREATE TABLE music_sources (
+      uri TEXT PRIMARY KEY NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('folder', 'file')),
+      name TEXT NOT NULL,
+      added_at INTEGER NOT NULL,
+      scanned_at INTEGER
+    ) STRICT;
+  ''');
+  db.execute('''
+    CREATE TABLE music_tracks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uri TEXT NOT NULL UNIQUE,
+      source_uri TEXT NOT NULL REFERENCES music_sources(uri) ON DELETE CASCADE,
+      relative_path TEXT NOT NULL DEFAULT '',
+      display_name TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT -1,
+      modified INTEGER NOT NULL DEFAULT 0,
+      title TEXT,
+      artist TEXT,
+      album TEXT,
+      album_artist TEXT,
+      genre TEXT,
+      track_no INTEGER,
+      disc_no INTEGER,
+      year INTEGER,
+      duration_ms INTEGER,
+      mime TEXT,
+      art_key TEXT,
+      status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'missing', 'unreadable')),
+      favourite INTEGER NOT NULL DEFAULT 0,
+      play_count INTEGER NOT NULL DEFAULT 0,
+      last_played_at INTEGER,
+      resume_ms INTEGER,
+      added_at INTEGER NOT NULL
+    ) STRICT;
+  ''');
+  db.execute(
+    'CREATE INDEX idx_music_tracks_source ON music_tracks(source_uri);',
+  );
+  db.execute(
+    'CREATE INDEX idx_music_tracks_played ON music_tracks(last_played_at);',
+  );
+  db.execute('''
+    CREATE TABLE music_playlists (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+  ''');
+  db.execute('''
+    CREATE TABLE music_playlist_items (
+      playlist_id INTEGER NOT NULL REFERENCES music_playlists(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL,
+      track_id INTEGER NOT NULL REFERENCES music_tracks(id) ON DELETE CASCADE,
+      PRIMARY KEY (playlist_id, position)
+    ) STRICT;
+  ''');
+}
+
 const String _defaultPreferencesJson =
     '{"style":"slowBuild","waveform":"fluctuating","flow":"wave",'
     '"mode":"adaptive","startingIntensityPercent":60}';
@@ -210,4 +276,5 @@ const List<Migration> defaultMigrations = <Migration>[
   _migrationV1,
   _migrationV2,
   _migrationV3,
+  _migrationV4,
 ];

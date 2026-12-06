@@ -5,6 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../app/app_settings.dart';
 import '../core/app_log.dart';
 import '../core/json_read.dart';
+import '../resonance/resonance_models.dart';
 import '../safety/safety_limits.dart';
 import 'velvet_database.dart';
 
@@ -18,6 +19,7 @@ class SettingsRepository {
   Database get _db => _database.db;
 
   static const String _appKey = 'app';
+  static const String _resonanceKey = 'resonance';
   static const String _safetyKey = 'safety';
   static const String _wellbeingKey = 'wellbeing';
   static const String _activeProfileKey = 'activeProfile';
@@ -57,6 +59,13 @@ class SettingsRepository {
 
   void writeDiagnosticsEnabled(bool enabled) =>
       _write(_diagnosticsKey, <String, Object?>{'enabled': enabled});
+
+  /// Resonance (music) preferences. Global, per install; not in backups.
+  ResonanceSettings readResonance() =>
+      _read(_resonanceKey, ResonanceSettings.fromJson) ??
+      ResonanceSettings.defaults;
+
+  void writeResonance(ResonanceSettings s) => _write(_resonanceKey, s.toJson());
 
   int? readActiveProfileId() =>
       _read(_activeProfileKey, (JsonMap m) => m.readInt('id', min: 1));

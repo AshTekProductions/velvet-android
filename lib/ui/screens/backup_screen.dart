@@ -194,6 +194,14 @@ class _BackupScreenState extends State<BackupScreen> {
               style: style.text.caption,
             ),
           ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            "Your Resonance music library isn't included: it points to files on this phone, which another "
+            "phone couldn't open. After restoring, add your music folders again.",
+            style: style.text.caption,
+          ),
+        ),
         const SizedBox(height: 12),
         VelvetButton(
           label: 'Export Backup',

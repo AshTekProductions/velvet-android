@@ -225,6 +225,7 @@ void main() {
 
         for (final (String tab, String title) in <(String, String)>[
           ('Archive', 'The Archive'),
+          ('Resonance', 'Resonance'),
           ('Preferences', 'Preferences'),
           ('Settings', 'Settings'),
         ]) {
@@ -575,7 +576,11 @@ void main() {
       find.byType(GothicNavBar),
     );
     expect(rail.vertical, isTrue);
-    expect(rail.selectedIndex, 3, reason: 'still on Settings');
+    expect(
+      rail.destinations[rail.selectedIndex].label,
+      'Settings',
+      reason: 'still on Settings',
+    );
     expect(
       tester.state<ScrollableState>(settingsScroll.first).position.pixels,
       closeTo(offset, 1),
