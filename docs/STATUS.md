@@ -1,4 +1,18 @@
-# Implementation status, 2026-12-06 (v1.5.1+11, controlled-validation beta)
+# Implementation status, 2026-12-06 (v1.6.0+12, controlled-validation beta)
+
+## v1.6.0: corrective milestone
+
+**Physical validation: none.** `safetyValidated` stays `false`. Checklist: `PHYSICAL_VALIDATION.md`.
+
+| Defect | Root cause | Fix | Evidence |
+|---|---|---|---|
+| Edge 2 kept vibrating briefly after Pineapples (reported on hardware) | Software path was already front-of-queue and token-gated. Likely transport causes: no connection-priority request (slow default BLE interval) and write-without-response motor commands, which Android reports done when queued, so several could sit ahead of the stop. | `requestConnectionPriority(HIGH)` during sessions (BALANCED after); motor levels use write-with-response when the device supports it so at most one is outstanding; stops keep the fastest write. | Kotlin `EmergencyStopTest`: both motor stops transmitted within 200 ms (virtual time). **Not physically verified.** |
+| No way to tell app, Bluetooth and device delay apart | — | Stop lifecycle timeline in ms from the touch: touch→native, invalidation, per-motor transmitted/answered, result. | `EmergencyStopTest` lifecycle test |
+| Pineapples missing on the profile switcher during a session | — | Added. | Widget tests |
+| Resonance confusing | Analysis panels and sources mixed into the player | Songs/Albums/Artists/Playlists (Favourites, Recently played), search, import sheet; simpler Now Playing; analysis moved to Developer diagnostics; mini-player on every tab. | `resonance_ui_test`, layout tests |
+| Follow Music sampled only every 250 ms | Session tick shared with patterns; hits last ~300 ms | Music sessions tick every 100 ms. | `FollowMusicPathTest`: analyser → hub → follower → runtime → simulated device; follows the beat, 0 when paused, no stale analysis after seek or track change |
+| Active preferences not visible before starting | — | Home status summary lists the preferences the next session uses. | `repair_milestone_test` |
+
 
 ## v1.5.1: Echo consent wording
 

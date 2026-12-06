@@ -145,6 +145,7 @@ class LovenseGattAdapter(
         sessionDetail = SESSION_DETAIL_EVENTS
         val mode = pipeline?.ackMode?.let(::ackModeText) ?: "not connected"
         log.event("Session $sessions started (acknowledgements: $mode)")
+        requestPriority(high = true)
         pipeline?.beginSession(token)
     }
 
@@ -171,6 +172,7 @@ class LovenseGattAdapter(
                 StopConfirmation.UNCONFIRMED -> "not every stop command could be written"
             }
             log.noteAndEvent("Last stop", "${confirmation.name}: $meaning")
+            if (linkState == DeviceLinkState.READY) requestPriority(high = false)
             onComplete(confirmation)
         }
     }
@@ -413,10 +415,49 @@ class LovenseGattAdapter(
         else -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
     }
 
+    /**
+     * Motor commands during a session use "write with response" when the
+     * device offers it. Android reports a write-without-response as done as
+     * soon as it is queued in the phone's Bluetooth stack, not when it is sent,
+     * so on a slow link motor commands could pile up there ahead of a stop and
+     * the device would keep vibrating until they had drained. With a response,
+     * at most one motor command is ever outstanding. Stop commands keep the
+     * fastest write type so every motor's stop goes out back to back.
+     * Identification and queries are unchanged.
+     */
+    private fun motorWriteTypeFor(c: BluetoothGattCharacteristic, bytes: ByteArray): Int {
+        val stopping = pipeline?.stopInProgress == true
+        val isMotor = bytes.isNotEmpty() && bytes[0] != 'D'.code.toByte() && bytes[0] != 'B'.code.toByte()
+        return if (linkState == DeviceLinkState.READY && isMotor && !stopping &&
+            c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
+        ) {
+            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        } else {
+            writeTypeFor(c)
+        }
+    }
+
+    /**
+     * A short connection interval while a session runs, so every command (and
+     * above all a stop) reaches the device within a few milliseconds instead
+     * of waiting for the next of Android's slower default connection events.
+     * Back to balanced afterwards to save battery.
+     */
+    private fun requestPriority(high: Boolean) {
+        val g = gatt ?: return
+        val priority = if (high) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        val ok = try {
+            g.requestConnectionPriority(priority)
+        } catch (e: SecurityException) {
+            false
+        }
+        log.note("Connection priority", (if (high) "high (session)" else "balanced") + if (ok) "" else " (Android refused)")
+    }
+
     private fun writeTx(bytes: ByteArray): Boolean {
         val g = gatt ?: return false
         val characteristic = tx ?: return false
-        val writeType = writeTypeFor(characteristic)
+        val writeType = motorWriteTypeFor(characteristic, bytes)
         val text = ConnectionLog.printable(bytes)
         val kind = when {
             text.startsWith("DeviceType") -> "identification request"

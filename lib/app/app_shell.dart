@@ -98,13 +98,10 @@ class _AppShellState extends State<AppShell> {
           onSelected: (int i) => setState(() => _tab = order[i]),
           vertical: landscape,
         );
-        // Compact player while music is queued, except on the Resonance tab
-        // (which shows the full card). Never shown during a session: the
-        // active session screen replaces the shell entirely.
-        final bool mini =
-            showResonance &&
-            services.resonance.hasQueue &&
-            _tab != _resonanceTab;
+        // Compact player on every tab while music is queued; tapping it opens
+        // Now Playing. Never shown during a session: the active session screen
+        // replaces the shell entirely.
+        final bool mini = showResonance && services.resonance.hasQueue;
         final Widget? miniPlayer = mini
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),

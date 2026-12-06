@@ -5,79 +5,79 @@ import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../../app/app_scope.dart';
+import '../../app/app_services.dart';
 import '../../resonance/resonance_controller.dart';
 import '../../resonance/resonance_models.dart';
-import '../components/panels.dart';
 import '../components/velvet_button.dart';
 import '../components/velvet_icon.dart';
 import '../components/velvet_page.dart';
 import '../layout/responsive.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
-import 'audio_settings_screen.dart';
 import 'resonance_widgets.dart';
 import 'visualiser.dart';
 
+/// An ordinary music player: artwork, title, progress, controls, volume,
+/// queue and Silent Resonance. Analysis details live in Developer diagnostics.
 class NowPlayingScreen extends StatelessWidget {
   const NowPlayingScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final ResonanceController r = AppScope.of(context).resonance;
+    final AppServices services = AppScope.of(context);
+    final ResonanceController r = services.resonance;
     return ResonanceNotices(
       child: ListenableBuilder(
-        listenable: r,
+        listenable: Listenable.merge(<Listenable>[r, services.sessions]),
         builder: (BuildContext context, _) {
           final MusicTrack? t = r.current;
           final VelvetStyle style = VelvetStyle.of(context);
-          final Widget visual = VisualFeed(
-            builder: (BuildContext context, VisualState vs) => Column(
-              children: <Widget>[
-                LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints c) {
-                    final double side = math.min(c.maxWidth, 340);
-                    final VisualiserStyle vstyle = r.settings.visualiser;
-                    final Widget art = Artwork(
-                      artKey: t?.artKey,
-                      size: vstyle == VisualiserStyle.halo
-                          ? side * 0.66
-                          : side * 0.8,
-                      radius: vstyle == VisualiserStyle.halo ? side : 18,
-                      small: false,
-                    );
-                    if (vstyle == VisualiserStyle.halo) {
-                      return SizedBox.square(
+          final Widget artwork = LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints c) {
+              final double side = math.min(c.maxWidth, 320);
+              // The halo ring moves with the music around the cover; other
+              // visualiser styles are chosen in Audio settings.
+              final VisualiserStyle vstyle = r.settings.visualiser;
+              return VisualFeed(
+                builder: (BuildContext context, VisualState vs) =>
+                    vstyle == VisualiserStyle.halo
+                    ? SizedBox.square(
                         dimension: side,
                         child: Visualiser(
                           state: vs,
                           style: vstyle,
-                          child: Center(child: art),
+                          child: Center(
+                            child: Artwork(
+                              artKey: t?.artKey,
+                              size: side * 0.7,
+                              radius: side,
+                              small: false,
+                            ),
+                          ),
                         ),
-                      );
-                    }
-                    return Column(
-                      children: <Widget>[
-                        art,
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: side,
-                          height: 72,
-                          child: Visualiser(state: vs, style: vstyle),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                if (r.settings.showAnalysis) ...<Widget>[
-                  const SizedBox(height: 14),
-                  VelvetPanel(
-                    padding: const EdgeInsets.all(12),
-                    child: AnalysisReadout(state: vs),
-                  ),
-                ],
-              ],
-            ),
+                      )
+                    : Column(
+                        children: <Widget>[
+                          Artwork(
+                            artKey: t?.artKey,
+                            size: side * 0.82,
+                            radius: 18,
+                            small: false,
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: side,
+                            height: 56,
+                            child: Visualiser(state: vs, style: vstyle),
+                          ),
+                        ],
+                      ),
+              );
+            },
           );
+          final bool simulated =
+              services.sessions.device.simulated &&
+              services.sessions.device.isReady;
           final Widget controls = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -96,37 +96,45 @@ class NowPlayingScreen extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               const SeekBar(),
-              const SizedBox(height: 6),
-              const Center(child: TransportControls(large: true)),
-              const SizedBox(height: 8),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 4,
+              const SizedBox(height: 4),
+              // Scales down rather than overflowing on narrow columns.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    VelvetIconButton(
+                      icon: VelvetIcons.shuffle,
+                      label: r.player.shuffle ? 'Shuffle on' : 'Shuffle off',
+                      color: r.player.shuffle
+                          ? VelvetColors.crimsonBright
+                          : VelvetColors.silver,
+                      onPressed: r.hasQueue
+                          ? () => r.setShuffle(!r.player.shuffle)
+                          : null,
+                    ),
+                    const TransportControls(large: true),
+                    VelvetIconButton(
+                      icon: r.player.repeat == RepeatMode.one
+                          ? VelvetIcons.repeatOne
+                          : VelvetIcons.repeat,
+                      label: switch (r.player.repeat) {
+                        RepeatMode.off => 'Repeat off',
+                        RepeatMode.all => 'Repeat all',
+                        RepeatMode.one => 'Repeat this track',
+                      },
+                      color: r.player.repeat == RepeatMode.off
+                          ? VelvetColors.silver
+                          : VelvetColors.crimsonBright,
+                      onPressed: r.hasQueue ? r.cycleRepeat : null,
+                    ),
+                  ],
+                ),
+              ),
+              const VolumeSlider(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  VelvetIconButton(
-                    icon: VelvetIcons.shuffle,
-                    label: r.player.shuffle ? 'Shuffle on' : 'Shuffle off',
-                    color: r.player.shuffle
-                        ? VelvetColors.crimsonBright
-                        : VelvetColors.silver,
-                    onPressed: r.hasQueue
-                        ? () => r.setShuffle(!r.player.shuffle)
-                        : null,
-                  ),
-                  VelvetIconButton(
-                    icon: r.player.repeat == RepeatMode.one
-                        ? VelvetIcons.repeatOne
-                        : VelvetIcons.repeat,
-                    label: switch (r.player.repeat) {
-                      RepeatMode.off => 'Repeat off',
-                      RepeatMode.all => 'Repeat all',
-                      RepeatMode.one => 'Repeat this track',
-                    },
-                    color: r.player.repeat == RepeatMode.off
-                        ? VelvetColors.silver
-                        : VelvetColors.crimsonBright,
-                    onPressed: r.hasQueue ? r.cycleRepeat : null,
-                  ),
                   VelvetIconButton(
                     icon: VelvetIcons.heart,
                     label: t?.favourite == true
@@ -137,26 +145,47 @@ class NowPlayingScreen extends StatelessWidget {
                         : VelvetColors.silver,
                     onPressed: t == null ? null : () => r.toggleFavourite(t),
                   ),
-                  VelvetIconButton(
-                    icon: VelvetIcons.queue,
+                  const SizedBox(width: 8),
+                  VelvetButton(
                     label: 'Queue',
+                    icon: VelvetIcons.queue,
+                    kind: VelvetButtonKind.quiet,
+                    expand: false,
                     onPressed: r.hasQueue
                         ? () => showQueueSheet(context)
                         : null,
                   ),
-                  VelvetIconButton(
-                    icon: VelvetIcons.equaliser,
-                    label: 'Audio settings',
-                    onPressed: () => openResonancePage<void>(
-                      context,
-                      const AudioSettingsScreen(),
-                    ),
-                  ),
                 ],
               ),
-              const SizedBox(height: 6),
               const SilentToggle(),
-              const VolumeSlider(),
+              const SizedBox(height: 6),
+              Semantics(
+                container: true,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    VelvetIcon(
+                      simulated ? VelvetIcons.info : VelvetIcons.lock,
+                      size: 18,
+                      color: simulated
+                          ? VelvetColors.warning
+                          : VelvetColors.muted,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        simulated
+                            ? 'Follow Music: ready with the simulated device. '
+                                  'Start it from Home; nothing physical moves.'
+                            : 'Follow Music: not available with a real device yet. '
+                                  'It stays off until stopping has been checked on '
+                                  'real hardware. Music never starts a session.',
+                        style: style.text.caption,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           );
           return VelvetPage(
@@ -165,7 +194,7 @@ class NowPlayingScreen extends StatelessWidget {
             crest: false,
             children: <Widget>[
               const SizedBox(height: 8),
-              ResponsiveColumns(first: visual, second: controls),
+              ResponsiveColumns(first: artwork, second: controls),
             ],
           );
         },

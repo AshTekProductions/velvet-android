@@ -159,7 +159,13 @@ class MethodChannelCoreBridge implements CoreBridge {
       });
 
   @override
-  Future<void> emergencyStop() => _method.invokeMethod<void>('emergencyStop');
+  Future<void> emergencyStop() {
+    final int? touch = StopTiming.touchUptimeMs;
+    StopTiming.touchUptimeMs = null;
+    return _method.invokeMethod<void>('emergencyStop', <String, Object?>{
+      'touchUptimeMs': touch,
+    });
+  }
 
   @override
   Future<void> stopForProfileChange() => _method.invokeMethod<void>(
@@ -266,4 +272,10 @@ class MethodChannelCoreBridge implements CoreBridge {
           .toList(growable: false),
     );
   }
+}
+
+/// When Pineapples was touched, on Android's uptime clock (the clock touch
+/// events are stamped with), for the stop-timing diagnostics. Taken once.
+abstract final class StopTiming {
+  static int? touchUptimeMs;
 }

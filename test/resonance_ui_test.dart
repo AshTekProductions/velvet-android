@@ -169,7 +169,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(MiniPlayer), findsNothing, reason: 'full card instead');
+    expect(
+      find.byType(MiniPlayer),
+      findsOneWidget,
+      reason: 'the tab is the library; the mini-player opens Now Playing',
+    );
+    expect(find.text('Search songs, artists, albums'), findsOneWidget);
 
     await s.resonance.updateSettings(
       s.resonance.settings.copyWith(showInNavigation: false),
@@ -190,7 +195,17 @@ void main() {
     await tester.tap(find.byType(MiniPlayer));
     await tester.pumpAndSettle();
     expect(find.byType(NowPlayingScreen), findsOneWidget);
-    await tester.ensureVisible(find.text('Silent Resonance'));
+    await tester.scrollUntilVisible(
+      find.text('Silent Resonance'),
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(NowPlayingScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Silent Resonance'));
     await tester.pumpAndSettle();
     expect(bridge.muted, isTrue);

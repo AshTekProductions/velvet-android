@@ -7,6 +7,7 @@ import '../../profiles/profile.dart';
 import '../../profiles/profile_controller.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
+import 'pineapples_button.dart';
 import 'velvet_dialogs.dart';
 import 'velvet_icon.dart';
 
@@ -107,6 +108,17 @@ Future<void> showProfileSwitcher(BuildContext context) async {
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
           children: <Widget>[
+            // The sheet covers the session screen's Pineapples, so it carries its own.
+            if (sessionActive) ...<Widget>[
+              PineapplesButton(
+                onStop: () {
+                  AppScope.read(context).sessions.emergencyStop();
+                  Navigator.of(context).pop();
+                },
+                compact: true,
+              ),
+              const SizedBox(height: 12),
+            ],
             Text(
               'Choose profile',
               style: style.text.heading,

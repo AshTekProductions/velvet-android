@@ -135,19 +135,13 @@ class AudioSettingsScreen extends StatelessWidget {
                 'Higher sensitivity reacts to softer hits; lower ignores all but strong ones.',
                 style: style.text.caption,
               ),
-              VelvetSwitchTile(
-                title: 'Show analysis',
-                subtitle: 'Tempo, dynamics and detected hits on Now Playing.',
-                value: s.showAnalysis,
-                onChanged: (bool on) =>
-                    r.updateSettings(s.copyWith(showAnalysis: on)),
-              ),
               const NoticePanel(
                 title: 'What the analysis can and can\'t do',
                 body:
                     'Resonance estimates energy, tempo and percussive hits from the sound itself. '
                     '“Low hit”, “snare-like” and “cymbal-like” describe where in the spectrum a hit sits; '
-                    'they are not reliable instrument identification. Tempo can read double or half on some music.',
+                    'they are not reliable instrument identification. Tempo can read double or half on some music. '
+                    'Live analysis details are in Settings › Developer diagnostics.',
               ),
               const SectionHeader('Library'),
               for (final MusicSource src in r.sources)

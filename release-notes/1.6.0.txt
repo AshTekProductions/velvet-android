@@ -1,0 +1,9 @@
+Velvet 1.6.0 (beta, controlled validation)
+
+- Pineapples: Velvet now asks Android for a fast Bluetooth connection during sessions, and motor commands no longer queue up ahead of a stop. Diagnostics shows a millisecond timeline of every stop (touch, Bluetooth hand-over, device reply).
+- Pineapples is also in the profile switcher during a session.
+- Resonance is a plain music player: Songs, Albums, Artists, Playlists (with Favourites and Recently played), search, import, and a cleaner Now Playing screen with queue, volume and Silent Resonance. Analysis details moved to Settings > Developer diagnostics.
+- Follow Music (simulated device only) reacts faster to the beat.
+- Home shows the preferences your next session will use.
+
+This is a controlled-validation beta. The stop has been tested in automated tests and with the simulated device only, NOT with a physical device. Always be ready to switch your device off by hand. Following the music works only with the simulated device. Your profiles, preferences, history, music, recordings and settings are kept. No new permissions.

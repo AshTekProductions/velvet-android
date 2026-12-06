@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/core_bridge.dart' show StopTiming;
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
 
@@ -33,7 +34,10 @@ class PineapplesButton extends StatelessWidget {
       onTap: onStop,
       child: Listener(
         behavior: HitTestBehavior.opaque,
-        onPointerDown: (_) {
+        onPointerDown: (PointerDownEvent event) {
+          // Android stamps touches on its uptime clock; native measures the
+          // time from this touch to the stop for diagnostics.
+          StopTiming.touchUptimeMs = event.timeStamp.inMilliseconds;
           onStop();
           unawaited(HapticFeedback.heavyImpact());
         },
