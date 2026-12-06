@@ -14,6 +14,11 @@ enum PatternFlow { rising, falling, wave }
 /// Mirrors native `SessionMode`.
 enum SessionMode { adaptive, sadistic }
 
+/// Where a session's levels come from. Mirrors native `PatternSource`.
+/// [music] follows the music playing in Resonance; until it has been
+/// validated on hardware it runs on the simulated device only.
+enum PatternSource { pattern, music }
+
 extension IntensityStyleText on IntensityStyle {
   String get label => switch (this) {
     IntensityStyle.slowBuild => 'Slow Build',
@@ -58,8 +63,8 @@ extension SessionModeText on SessionMode {
   };
 
   String get detail => switch (this) {
-    SessionMode.adaptive => 'Balanced & responsive',
-    SessionMode.sadistic => 'Intense, still enjoyable',
+    SessionMode.adaptive => 'Learns from your ratings, between sessions',
+    SessionMode.sadistic => 'Brief surges up to your limit',
   };
 }
 
@@ -74,6 +79,7 @@ class PatternSpec {
     required this.mode,
     required this.targetLevel,
     required this.variationSeed,
+    this.source = PatternSource.pattern,
   }) : assert(targetLevel >= 0 && targetLevel <= 1);
 
   final IntensityStyle style;
@@ -85,6 +91,9 @@ class PatternSpec {
   final double targetLevel;
   final int variationSeed;
 
+  /// Pattern or music. Never changed during a session.
+  final PatternSource source;
+
   PatternSpec copyWith({
     IntensityStyle? style,
     Waveform? waveform,
@@ -92,6 +101,7 @@ class PatternSpec {
     SessionMode? mode,
     double? targetLevel,
     int? variationSeed,
+    PatternSource? source,
   }) => PatternSpec(
     style: style ?? this.style,
     waveform: waveform ?? this.waveform,
@@ -99,6 +109,7 @@ class PatternSpec {
     mode: mode ?? this.mode,
     targetLevel: (targetLevel ?? this.targetLevel).clamp(0.0, 1.0),
     variationSeed: variationSeed ?? this.variationSeed,
+    source: source ?? this.source,
   );
 
   JsonMap toWire() => <String, Object?>{
@@ -108,6 +119,7 @@ class PatternSpec {
     'mode': enumToWire(mode),
     'targetLevel': targetLevel,
     'variationSeed': variationSeed,
+    'source': enumToWire(source),
   };
 
   static PatternSpec fromWire(JsonMap map) => PatternSpec(
@@ -125,6 +137,10 @@ class PatternSpec {
     mode: enumFromWire(map.readString('mode'), SessionMode.values, 'mode'),
     targetLevel: map.readDouble('targetLevel', min: 0, max: 1),
     variationSeed: map.readInt('variationSeed'),
+    // Absent in sessions recorded before 1.5: they were patterns.
+    source:
+        optionalEnumFromWire(map['source'], PatternSource.values, 'source') ??
+        PatternSource.pattern,
   );
 
   @override
@@ -135,11 +151,19 @@ class PatternSpec {
       other.flow == flow &&
       other.mode == mode &&
       other.targetLevel == targetLevel &&
-      other.variationSeed == variationSeed;
+      other.variationSeed == variationSeed &&
+      other.source == source;
 
   @override
-  int get hashCode =>
-      Object.hash(style, waveform, flow, mode, targetLevel, variationSeed);
+  int get hashCode => Object.hash(
+    style,
+    waveform,
+    flow,
+    mode,
+    targetLevel,
+    variationSeed,
+    source,
+  );
 }
 
 /// How smoothly output moves between levels. Mirrors native `TransitionStyle`.

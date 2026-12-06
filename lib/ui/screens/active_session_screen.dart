@@ -7,6 +7,7 @@ import '../../app/app_scope.dart';
 import '../../app/app_services.dart';
 import '../../core/formatting.dart';
 import '../../engine/core_state.dart';
+import '../../engine/pattern_spec.dart';
 import '../../engine/session_controller.dart';
 import '../../profiles/profile.dart';
 import '../../safety/safety_limits.dart';
@@ -18,6 +19,7 @@ import '../components/profile_widgets.dart';
 import '../components/velvet_button.dart';
 import '../components/velvet_dialogs.dart';
 import '../components/velvet_icon.dart';
+import '../echo/echo_widgets.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
 import '../resonance/resonance_widgets.dart';
@@ -69,6 +71,7 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
               listenable: Listenable.merge(<Listenable>[
                 sessions,
                 services.profiles,
+                services.echo,
               ]),
               builder: (BuildContext context, _) {
                 final SessionSnapshot s = sessions.session;
@@ -182,6 +185,14 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
           const Expanded(
             child: Align(alignment: Alignment.centerLeft, child: ProfileChip()),
           ),
+          if (services.echo.consented && services.echo.recordings.isNotEmpty)
+            VelvetIconButton(
+              icon: VelvetIcons.voice,
+              label: 'Play a voice recording',
+              onPressed: () => showEchoPicker(context),
+              bordered: true,
+            ),
+          const SizedBox(width: 6),
           VelvetIconButton(
             icon: minimal ? VelvetIcons.eye : VelvetIcons.eyeOff,
             label: minimal
@@ -197,6 +208,16 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
         Text(s.sessionName!, style: style.text.title.copyWith(fontSize: 30)),
       if (includeClock) _SessionClock(sessions: sessions),
       _Warnings(sessions: sessions),
+      if (s.spec?.source == PatternSource.music)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            'Following the music · simulated device only, nothing physical is controlled',
+            style: style.text.caption,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      const EchoNowPlaying(compact: true),
       if (sessions.pendingCheckIn != null) ...<Widget>[
         const SizedBox(height: 10),
         _CheckInCard(sessions: sessions),

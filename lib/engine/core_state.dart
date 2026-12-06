@@ -48,6 +48,9 @@ enum StartRefusal {
 
   /// Per-motor settings switch off every motor of the connected device.
   noOutputEnabled,
+
+  /// "Follow music" runs on the simulated device only until physically validated.
+  musicNeedsSimulatedDevice,
 }
 
 /// One independently controlled output of the connected device, as verified
@@ -127,6 +130,7 @@ class DeviceState {
     this.batteryPercent,
     this.capabilities,
     this.error,
+    this.simulated = false,
   });
 
   static const DeviceState none = DeviceState(
@@ -141,6 +145,9 @@ class DeviceState {
   final int? batteryPercent;
   final DeviceCapabilities? capabilities;
   final String? error;
+
+  /// The developer simulation: nothing is ever transmitted to hardware.
+  final bool simulated;
 
   bool get isReady =>
       linkState == DeviceLinkState.ready && capabilities != null;
@@ -163,6 +170,7 @@ class DeviceState {
         ? null
         : DeviceCapabilities.fromWire(m.readMap('capabilities')),
     error: m.readOptionalString('error', maxLength: 64),
+    simulated: m.readOptionalBool('simulated') ?? false,
   );
 }
 
@@ -183,6 +191,7 @@ class SessionSnapshot {
     this.stopReason,
     this.stopConfirmation,
     this.channelPercents = const <int>[],
+    this.standaloneStop,
   });
 
   static const SessionSnapshot idle = SessionSnapshot(
@@ -211,6 +220,10 @@ class SessionSnapshot {
 
   /// Current output per channel, 0..100. Empty when idle or from older cores.
   final List<int> channelPercents;
+
+  /// Pineapples pressed with no session running: the device was still told
+  /// to stop. Null if never; [StandaloneStop.pending] while it is being sent.
+  final StandaloneStop? standaloneStop;
 
   bool get isActive => phase == SessionPhase.active;
 
@@ -256,6 +269,9 @@ class SessionSnapshot {
                   return v;
                 })
                 .toList(growable: false),
+      standaloneStop: StandaloneStop.fromWire(
+        m.readOptionalString('standaloneStop', maxLength: 16),
+      ),
     );
   }
 }
@@ -287,4 +303,21 @@ class CoreState {
       phoneBatteryPercent: m.readOptionalInt('phoneBattery', min: 0, max: 100),
     );
   }
+}
+
+/// Result of Pineapples pressed with no session running.
+enum StandaloneStop {
+  pending,
+  acknowledged,
+  commandSent,
+  unconfirmed;
+
+  static StandaloneStop? fromWire(String? value) => switch (value) {
+    null => null,
+    'PENDING' => StandaloneStop.pending,
+    'ACKNOWLEDGED' => StandaloneStop.acknowledged,
+    'COMMAND_SENT' => StandaloneStop.commandSent,
+    'UNCONFIRMED' => StandaloneStop.unconfirmed,
+    _ => throw const FormatException('Unknown standalone stop'),
+  };
 }

@@ -1,14 +1,20 @@
+import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../app/app_settings.dart';
+import '../core/app_log.dart';
+import '../echo/echo_models.dart';
 import '../learning/preference_learner.dart';
 import '../profiles/profile.dart';
 import '../safety/safety_limits.dart';
 import '../services/system_bridge.dart';
+import '../storage/echo_repository.dart';
 import '../storage/profile_repository.dart';
 import '../storage/session_repository.dart';
 import '../storage/settings_repository.dart';
 import '../storage/velvet_database.dart';
+import 'backup_echo.dart';
 import 'backup_format.dart';
 
 /// What a restore changed, for an honest summary.
@@ -17,6 +23,8 @@ class RestoreReport {
     required this.profilesRestored,
     required this.sessionsRestored,
     required this.safetyLimitsKeptStricter,
+    this.echoRecordingsRestored = 0,
+    this.echoRecordingsSkipped = 0,
   });
 
   final int profilesRestored;
@@ -24,6 +32,11 @@ class RestoreReport {
 
   /// True when imported limits were looser and the current, stricter ones were kept.
   final bool safetyLimitsKeptStricter;
+
+  /// Echo recordings added, and ones left out (no audio in the backup, or
+  /// already in the profile).
+  final int echoRecordingsRestored;
+  final int echoRecordingsSkipped;
 }
 
 /// Export and import of portable, password-encrypted backups.
@@ -38,7 +51,11 @@ class BackupService {
     required ProfileRepository profiles,
     required SessionRepository sessions,
     required SystemBridge system,
-  }) : _database = database,
+    EchoRepository? echo,
+    String? Function()? echoDirectory,
+  }) : _echo = echo,
+       _echoDirectory = echoDirectory ?? _none,
+       _database = database,
        _settings = settings,
        _profiles = profiles,
        _sessions = sessions,
@@ -49,12 +66,57 @@ class BackupService {
   final ProfileRepository _profiles;
   final SessionRepository _sessions;
   final SystemBridge _system;
+  final EchoRepository? _echo;
+  final String? Function() _echoDirectory;
+
+  static String? _none() => null;
 
   Uint8List buildPlain(
     BackupSelection selection, {
     required DateTime now,
     required String appVersion,
   }) {
+    int audioBudget = BackupEcho.maxAudioBytes;
+    BackupEcho? echoFor(int profileId) {
+      final EchoRepository? repo = _echo;
+      if (!selection.echo || repo == null) return null;
+      final String? dir = _echoDirectory();
+      final List<BackupEchoRecording> recordings = <BackupEchoRecording>[];
+      for (final EchoRecording r in repo.recordings(profileId)) {
+        Uint8List? audio;
+        if (dir != null) {
+          final File f = File('$dir${Platform.pathSeparator}${r.fileName}');
+          try {
+            if (f.existsSync() && f.lengthSync() <= audioBudget) {
+              audio = f.readAsBytesSync();
+              audioBudget -= audio.length;
+            }
+          } on FileSystemException catch (e) {
+            logDiagnostic('backup.echoRead', e);
+          }
+        }
+        recordings.add(
+          BackupEchoRecording(
+            name: r.name,
+            extension: r.fileName.split('.').last,
+            durationMs: r.durationMs,
+            volumePercent: r.volumePercent,
+            previewPercent: r.previewPercent,
+            trimStartMs: r.trimStartMs,
+            trimEndMs: r.trimEndMs,
+            peakDb: r.peakDb,
+            rmsDb: r.rmsDb,
+            audio: audio,
+          ),
+        );
+      }
+      return BackupEcho(
+        consentedAt: repo.consentedAt(profileId),
+        settings: repo.settings(profileId),
+        recordings: recordings,
+      );
+    }
+
     final List<BackupProfile> profiles = _profiles
         .list()
         .where((Profile p) => selection.profileIds.contains(p.id))
@@ -64,6 +126,7 @@ class BackupService {
             learning: selection.learning
                 ? _profiles.feedbackFor(p.id)
                 : const <FeedbackEvent>[],
+            echo: echoFor(p.id),
           ),
         )
         .toList();
@@ -114,6 +177,94 @@ class BackupService {
     required bool sessionHistory,
     required bool learning,
     required Set<String> profileNames,
+    bool echo = false,
+  }) {
+    // Audio files written before the transaction commits; deleted again if it fails.
+    final List<File> written = <File>[];
+    int echoRestored = 0;
+    int echoSkipped = 0;
+    void restoreEcho(int profileId, BackupEcho e) {
+      final EchoRepository? repo = _echo;
+      if (repo == null) return;
+      repo.writeSettings(profileId, e.settings);
+      if (e.consentedAt != null && repo.consentedAt(profileId) == null) {
+        repo.setConsent(profileId, e.consentedAt);
+      }
+      final String? dir = _echoDirectory();
+      final Set<String> have = <String>{
+        for (final EchoRecording r in repo.recordings(profileId))
+          '${r.name}0000${r.durationMs}',
+      };
+      for (final BackupEchoRecording r in e.recordings) {
+        final Uint8List? audio = r.audio;
+        if (audio == null ||
+            dir == null ||
+            have.contains('${r.name}0000${r.durationMs}') ||
+            repo.count(profileId) >= EchoRepository.maxRecordingsPerProfile) {
+          echoSkipped++;
+          continue;
+        }
+        final String name = '${_randomHex(16)}.${r.extension}';
+        final File f = File('$dir${Platform.pathSeparator}$name');
+        Directory(dir).createSync(recursive: true);
+        f.writeAsBytesSync(audio, flush: true);
+        written.add(f);
+        repo.add(
+          profileId: profileId,
+          name: r.name,
+          fileName: name,
+          durationMs: r.durationMs,
+          peakDb: r.peakDb,
+          rmsDb: r.rmsDb,
+          volumePercent: r.volumePercent,
+          previewPercent: r.previewPercent,
+          trimStartMs: r.trimStartMs,
+          trimEndMs: r.trimEndMs,
+        );
+        echoRestored++;
+      }
+    }
+
+    try {
+      return _restoreInTransaction(
+        contents,
+        settings: settings,
+        safetyLimits: safetyLimits,
+        sessionHistory: sessionHistory,
+        learning: learning,
+        profileNames: profileNames,
+        onProfile: echo ? restoreEcho : null,
+        echoCounts: () => (echoRestored, echoSkipped),
+      );
+    } on Object {
+      for (final File f in written) {
+        try {
+          f.deleteSync();
+        } on FileSystemException catch (e) {
+          logDiagnostic('backup.echoCleanup', e);
+        }
+      }
+      rethrow;
+    }
+  }
+
+  static String _randomHex(int bytes) {
+    final Random r = Random.secure();
+    return List<String>.generate(
+      bytes,
+      (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  RestoreReport _restoreInTransaction(
+    BackupContents contents, {
+    required bool settings,
+    required bool safetyLimits,
+    required bool sessionHistory,
+    required bool learning,
+    required Set<String> profileNames,
+    required void Function(int profileId, BackupEcho echo)? onProfile,
+    required (int, int) Function() echoCounts,
   }) {
     return _database.transaction(() {
       bool keptStricter = false;
@@ -164,6 +315,9 @@ class BackupService {
           );
         }
         idMap[bp.profile.id] = target.id;
+        if (onProfile != null && bp.echo != null) {
+          onProfile(target.id, bp.echo!);
+        }
         if (learning && contents.hasLearning) {
           _profiles.resetLearning(target.id);
           for (final FeedbackEvent e in bp.learning) {
@@ -185,6 +339,8 @@ class BackupService {
         profilesRestored: profilesRestored,
         sessionsRestored: sessionsRestored,
         safetyLimitsKeptStricter: keptStricter,
+        echoRecordingsRestored: echoCounts().$1,
+        echoRecordingsSkipped: echoCounts().$2,
       );
     });
   }

@@ -74,6 +74,9 @@ abstract interface class CoreBridge {
   Future<String?> startScan();
   Future<void> stopScan();
   Future<String?> connect(String address, String? name);
+
+  /// Connects the developer simulation (never transmits anything).
+  Future<String?> connectSimulated();
   Future<String?> disconnect();
   Future<({List<OutboxRecord> records, int unreadable})> drainOutbox();
   Future<void> acknowledgeOutbox(List<String> ids);
@@ -182,6 +185,10 @@ class MethodChannelCoreBridge implements CoreBridge {
         'address': address,
         'name': name,
       });
+
+  @override
+  Future<String?> connectSimulated() =>
+      _method.invokeMethod<String>('connectSimulated');
 
   @override
   Future<String?> disconnect() => _method.invokeMethod<String>('disconnect');

@@ -46,7 +46,9 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
         final bool dirty = p != profile.preferences;
         return VelvetPage(
           title: 'Preferences',
-          subtitle: 'Shape your sessions to your taste.',
+          subtitle:
+              'Shape your sessions to your taste. Changes apply from your next session; '
+              'a session already running keeps its pattern.',
           footer: VelvetButton(
             label: 'Save Preferences',
             kind: VelvetButtonKind.primary,
@@ -154,7 +156,8 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
             ),
             const SectionHeader('Starting intensity'),
             Text(
-              '${p.startingIntensityPercent}% of your intensity limit',
+              'Starts at ${p.startingIntensityPercent}% of your intensity limit, then builds towards your limit '
+              '(Slow Build over 5 minutes, Medium over 2½, High within a minute).',
               style: style.text.body,
             ),
             Slider(

@@ -23,7 +23,7 @@ class VelvetDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 4;
+  static const int schemaVersion = 5;
 
   /// Opens (creating if needed) the database at [path], keyed with [hexKey]
   /// (64 hex chars). Pass null only in tests that use plain SQLite.
@@ -268,6 +268,40 @@ void _migrationV4(Database db) {
   ''');
 }
 
+/// v5 (Velvet 1.5): Echo voice cues. New tables only; nothing existing
+/// changes. Each profile has its own consent, settings and recordings, and
+/// deleting a profile deletes them. The audio itself is a private copy in
+/// app storage, named by [echo_recordings.file_name]; the database never
+/// holds audio. Echo is off for every profile until its own consent.
+void _migrationV5(Database db) {
+  db.execute('''
+    CREATE TABLE echo_profiles (
+      profile_id INTEGER PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+      consented_at INTEGER,
+      settings_json TEXT NOT NULL DEFAULT '{}'
+    ) STRICT;
+  ''');
+  db.execute('''
+    CREATE TABLE echo_recordings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      file_name TEXT NOT NULL UNIQUE,
+      duration_ms INTEGER NOT NULL CHECK (duration_ms > 0),
+      volume_percent INTEGER NOT NULL DEFAULT 100 CHECK (volume_percent BETWEEN 0 AND 100),
+      preview_percent INTEGER NOT NULL DEFAULT 10 CHECK (preview_percent BETWEEN 0 AND 100),
+      trim_start_ms INTEGER NOT NULL DEFAULT 0 CHECK (trim_start_ms >= 0),
+      trim_end_ms INTEGER CHECK (trim_end_ms IS NULL OR trim_end_ms > trim_start_ms),
+      peak_db REAL,
+      rms_db REAL,
+      created_at INTEGER NOT NULL
+    ) STRICT;
+  ''');
+  db.execute(
+    'CREATE INDEX idx_echo_recordings_profile ON echo_recordings(profile_id, name);',
+  );
+}
+
 const String _defaultPreferencesJson =
     '{"style":"slowBuild","waveform":"fluctuating","flow":"wave",'
     '"mode":"adaptive","startingIntensityPercent":60}';
@@ -277,4 +311,5 @@ const List<Migration> defaultMigrations = <Migration>[
   _migrationV2,
   _migrationV3,
   _migrationV4,
+  _migrationV5,
 ];

@@ -64,7 +64,8 @@ enum VelvetIcons {
   album,
   sort,
   equaliser,
-  wave;
+  wave,
+  voice;
 
   String get asset {
     final String snake = name.replaceAllMapped(

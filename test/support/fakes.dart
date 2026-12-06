@@ -13,6 +13,8 @@ import 'package:velvet/storage/database_key_store.dart';
 import 'package:velvet/storage/velvet_database.dart';
 import 'package:velvet/updates/update_bridge.dart';
 
+export 'fake_echo.dart';
+import 'fake_echo.dart';
 import 'fake_resonance.dart';
 
 export 'fake_resonance.dart';
@@ -113,6 +115,12 @@ class FakeCoreBridge implements CoreBridge {
   @override
   Future<String?> connect(String address, String? name) async {
     calls.add('connect');
+    return null;
+  }
+
+  @override
+  Future<String?> connectSimulated() async {
+    calls.add('connectSimulated');
     return null;
   }
 
@@ -277,7 +285,9 @@ AppServices buildServices({
   VelvetDatabase? database,
   FakeUpdateBridge? updates,
   FakeResonanceBridge? resonance,
+  FakeEchoBridge? echo,
 }) => AppServices.compose(
+  echoBridge: echo ?? FakeEchoBridge(),
   updateBridge: updates ?? FakeUpdateBridge(),
   resonanceBridge: resonance ?? FakeResonanceBridge(),
   core: core ?? FakeCoreBridge(),
@@ -544,3 +554,10 @@ const List<CatalogueEntry> sampleCatalogue = <CatalogueEntry>[
     notes: "Motorised stroking hardware is outside Velvet's safety scope.",
   ),
 ];
+
+/// No session; a real (not simulated) device is ready.
+CoreState idleReadyState({int phoneBattery = 80}) => CoreState(
+  session: SessionSnapshot.idle,
+  device: readyDevice,
+  phoneBatteryPercent: phoneBattery,
+);

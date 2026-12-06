@@ -4,6 +4,8 @@ import 'dart:io';
 import '../backup/backup_service.dart';
 import '../bluetooth/device_controller.dart';
 import '../core/app_log.dart';
+import '../echo/echo_bridge.dart';
+import '../echo/echo_controller.dart';
 import '../engine/core_state.dart';
 import '../engine/session_controller.dart';
 import '../profiles/profile_controller.dart';
@@ -14,6 +16,7 @@ import '../services/system_bridge.dart';
 import '../updates/update_bridge.dart';
 import '../updates/update_controller.dart';
 import '../storage/database_key_store.dart';
+import '../storage/echo_repository.dart';
 import '../storage/music_repository.dart';
 import '../storage/outbox_ingestor.dart';
 import '../storage/profile_repository.dart';
@@ -40,6 +43,7 @@ class AppServices {
     required this.backup,
     required this.updates,
     required this.resonance,
+    required this.echo,
   });
 
   final CoreBridge core;
@@ -63,6 +67,10 @@ class AppServices {
   /// start, resume or stop a device session.
   final ResonanceController resonance;
 
+  /// Echo voice recordings. Per profile, consent-gated, played only when the
+  /// person asks; Pineapples stops it natively.
+  final EchoController echo;
+
   StreamSubscription<CoreState>? _deviceSync;
 
   static const String databaseFileName = 'velvet.db';
@@ -75,6 +83,7 @@ class AppServices {
     required DatabaseKeyStore keyStore,
     UpdateBridge? updateBridge,
     ResonanceBridge? resonanceBridge,
+    EchoBridge? echoBridge,
   }) async {
     final AppInfo info = await system.appInfo();
     final String path =
@@ -96,6 +105,7 @@ class AppServices {
       appInfo: info,
       updateBridge: updateBridge,
       resonanceBridge: resonanceBridge,
+      echoBridge: echoBridge,
     );
   }
 
@@ -109,6 +119,7 @@ class AppServices {
     required AppInfo appInfo,
     UpdateBridge? updateBridge,
     ResonanceBridge? resonanceBridge,
+    EchoBridge? echoBridge,
   }) {
     final SettingsRepository settingsRepo = SettingsRepository(database);
     final SessionRepository sessionRepo = SessionRepository(database);
@@ -119,6 +130,8 @@ class AppServices {
       system: system,
     );
     late final SessionController sessions;
+    late final EchoController echo;
+    final EchoRepository echoRepo = EchoRepository(database);
     final ProfileController profiles = ProfileController(
       repository: profileRepo,
       settings: settingsRepo,
@@ -167,11 +180,18 @@ class AppServices {
         profiles: profileRepo,
         sessions: sessionRepo,
         system: system,
+        echo: echoRepo,
+        echoDirectory: () => echo.directory,
       ),
       resonance: ResonanceController(
         bridge: resonanceBridge ?? MethodChannelResonanceBridge(),
         repository: MusicRepository(database),
         settings: settingsRepo,
+      ),
+      echo: echo = EchoController(
+        bridge: echoBridge ?? MethodChannelEchoBridge(),
+        repository: echoRepo,
+        profiles: profiles,
       ),
     );
     return services;
@@ -191,6 +211,9 @@ class AppServices {
     // Last, and never awaited ahead of device work: music is optional and a
     // slow or failing player must not delay anything above.
     unawaited(
+      echo.attach().catchError((Object e) => logDiagnostic('services.echo', e)),
+    );
+    unawaited(
       resonance.attach().catchError(
         (Object e) => logDiagnostic('services.resonance', e),
       ),
@@ -205,6 +228,8 @@ class AppServices {
     // Music: stop playback, release folder/file grants, delete artwork and the
     // resume file. The music tables go with the database below.
     await resonance.wipe();
+    // Echo: stop any voice and delete every private recording.
+    await echo.wipe();
     await dispose();
     for (final String suffix in <String>['', '-wal', '-shm', '-journal']) {
       final File f = File('$databasePath$suffix');
@@ -220,8 +245,14 @@ class AppServices {
     required CoreBridge core,
     required DatabaseKeyStore keyStore,
     ResonanceBridge? resonanceBridge,
+    EchoBridge? echoBridge,
   }) async {
     await core.releaseForWipe();
+    try {
+      await (echoBridge ?? MethodChannelEchoBridge()).wipe();
+    } on Object catch (e) {
+      logDiagnostic('services.resetEcho', e);
+    }
     try {
       await (resonanceBridge ?? MethodChannelResonanceBridge()).wipe();
     } on Object catch (e) {
@@ -244,6 +275,7 @@ class AppServices {
     sessions.dispose();
     updates.dispose();
     resonance.dispose();
+    echo.dispose();
     devices.dispose();
     profiles.dispose();
     settings.dispose();

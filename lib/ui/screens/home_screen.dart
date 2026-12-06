@@ -8,8 +8,13 @@ import '../../engine/core_state.dart';
 import '../../engine/session_controller.dart';
 import '../components/ornaments.dart';
 import '../components/panels.dart';
+import '../components/pineapples_button.dart';
 import '../components/profile_widgets.dart';
+import '../components/status_summary.dart';
+import '../components/velvet_button.dart';
 import '../components/velvet_icon.dart';
+import '../echo/echo_screen.dart';
+import '../echo/echo_widgets.dart';
 import '../layout/responsive.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
@@ -45,6 +50,8 @@ class HomeScreen extends StatelessWidget {
                 _DeviceStatus(device: device),
                 const SizedBox(height: 4),
                 const ProfileChip(),
+                // Only takes space while a voice plays, so it is never hidden.
+                const EchoNowPlaying(compact: true),
                 if (sessions.hasInterruptedNotice) ...<Widget>[
                   const SizedBox(height: 10),
                   NoticePanel(
@@ -59,6 +66,20 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                 ],
+              ];
+              // Below the sigil (progressive disclosure): the session stays the
+              // focus, the summary and secondary actions are one scroll away.
+              final List<Widget> details = <Widget>[
+                if (device.isReady) ...<Widget>[
+                  PineapplesButton(
+                    onStop: sessions.emergencyStop,
+                    compact: true,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                StatusSummary(services: AppScope.of(context)),
+                const SizedBox(height: 10),
+                _Shortcuts(simulated: device.simulated && device.isReady),
               ];
               final Widget? hint = device.isReady
                   ? null
@@ -98,6 +119,8 @@ class HomeScreen extends StatelessWidget {
                                       const SizedBox(height: 14),
                                       hint,
                                     ],
+                                    const SizedBox(height: 14),
+                                    ...details,
                                   ],
                                 ),
                               ),
@@ -133,6 +156,8 @@ class HomeScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 12),
                             ?hint,
+                            const SizedBox(height: 16),
+                            ...details,
                           ],
                         ),
                       ),
@@ -268,6 +293,45 @@ class _SessionSigil extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Secondary actions, kept small so the session sigil stays the focus.
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts({required this.simulated});
+
+  /// The simulated device is connected: offer the music-following session,
+  /// which is not available for physical devices in this build.
+  final bool simulated;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: <Widget>[
+        VelvetButton(
+          label: 'Echo voice',
+          icon: VelvetIcons.voice,
+          kind: VelvetButtonKind.quiet,
+          expand: false,
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const EchoScreen())),
+        ),
+        if (simulated)
+          VelvetButton(
+            label: 'Follow music (simulated)',
+            icon: VelvetIcons.music,
+            kind: VelvetButtonKind.quiet,
+            expand: false,
+            semanticLabel: 'Begin a simulated session that follows the music. Nothing physical is controlled.',
+            onPressed: () =>
+                unawaited(beginSession(context, followMusic: true)),
+          ),
+      ],
     );
   }
 }
