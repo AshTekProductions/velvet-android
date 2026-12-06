@@ -46,9 +46,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
         final bool dirty = p != profile.preferences;
         return VelvetPage(
           title: 'Preferences',
-          subtitle:
-              'Shape your sessions to your taste. Changes apply from your next session; '
-              'a session already running keeps its pattern.',
+          subtitle: 'Shape your sessions to your taste.',
           footer: VelvetButton(
             label: 'Save Preferences',
             kind: VelvetButtonKind.primary,
@@ -61,6 +59,14 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
           ),
           children: <Widget>[
             const Center(child: ProfileChip()),
+            const SizedBox(height: 6),
+            Text(
+              'Pattern changes apply from your next session; a session '
+              'already running keeps its pattern. Motor settings apply as '
+              'soon as you save.',
+              style: style.text.caption,
+              textAlign: TextAlign.center,
+            ),
             const SectionHeader('Intensity Style'),
             ChoiceRow(
               children: <Widget>[

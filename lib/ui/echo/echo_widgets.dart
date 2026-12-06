@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_scope.dart';
+import '../../app/app_services.dart';
 import '../../echo/echo_controller.dart';
 import '../../echo/echo_models.dart';
 import '../components/panels.dart';
+import '../components/pineapples_button.dart';
 import '../components/velvet_button.dart';
 import '../components/velvet_dialogs.dart';
 import '../components/velvet_icon.dart';
@@ -245,15 +249,34 @@ Future<void> showEchoPicker(BuildContext context) => showModalBottomSheet<void>(
   context: context,
   backgroundColor: VelvetColors.backgroundDeep,
   builder: (BuildContext context) {
-    final EchoController echo = AppScope.of(context).echo;
+    final AppServices services = AppScope.of(context);
+    final EchoController echo = services.echo;
     final VelvetStyle style = VelvetStyle.of(context);
+    // Playing a clip closes the sheet, so Pineapples is back in view at once.
+    void play(EchoRecording r) {
+      unawaited(echo.play(r));
+      Navigator.of(context).pop();
+    }
+
     return SafeArea(
       child: ListenableBuilder(
-        listenable: echo,
+        listenable: Listenable.merge(<Listenable>[echo, services.sessions]),
         builder: (BuildContext context, _) => ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
           children: <Widget>[
+            // The sheet covers the session screen's Pineapples, so it carries
+            // its own while a session runs.
+            if (services.sessions.session.isActive) ...<Widget>[
+              PineapplesButton(
+                onStop: () {
+                  services.sessions.emergencyStop();
+                  Navigator.of(context).maybePop();
+                },
+                compact: true,
+              ),
+              const SizedBox(height: 10),
+            ],
             Text('Voice', style: style.text.heading),
             const EchoNowPlaying(compact: true),
             for (final EchoRecording r in echo.recordings)
@@ -261,13 +284,14 @@ Future<void> showEchoPicker(BuildContext context) => showModalBottomSheet<void>(
                 icon: VelvetIcons.voice,
                 title: r.name,
                 description: formatClipLength(r.playedMs),
+                onTap: () => play(r),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     VelvetIconButton(
                       icon: VelvetIcons.play,
                       label: 'Play ${r.name}',
-                      onPressed: () => echo.play(r),
+                      onPressed: () => play(r),
                     ),
                     if (echo.playback.playing)
                       VelvetIconButton(

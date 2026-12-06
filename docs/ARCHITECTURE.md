@@ -27,7 +27,12 @@ Everything that has to keep working when the UI is gone runs natively, independe
   - Each session gets a fresh **token**. Every scheduled callback checks its token. `stop()` revokes the token *first*, so no queued or late event can resume or extend a stopped session.
   - Time comes from `SystemClock.elapsedRealtime()` (monotonic, and it counts during sleep). A dedicated timer fires at the exact limit, and every 250 ms tick re-checks it.
   - `stop()` is idempotent, so duplicate or rapid stops do nothing extra. A 4-second guard resolves a stop that never reports back as `STOP_UNCONFIRMED`.
-- **Emergency stop (Pineapples)** fires on pointer-down with no dialog. Native code posts it with `postAtFrontOfQueue`, so it runs before any other queued work. The command pipeline drops pending output and queries, preempts the in-flight command as soon as the radio allows, and retries once.
+- **Emergency stop (Pineapples)** fires on pointer-down with no dialog. Native code posts it with `postAtFrontOfQueue`, so it runs before any other queued work. Since 1.5.0 the sequence is:
+  1. `SessionRuntime.stop` revokes the session token, cancels every timer and discards the transition shaper, so no tick, late callback or smoothing can produce output again.
+  2. Every emergency listener runs (Echo stops its voice with no fade).
+  3. `LovenseCommandPipeline` drops all queued output and queries and runs a two-pass stop. In the **deliver** pass every motor is sent its stop back to back, without waiting for replies, so the second motor is never held up by the first. Failed writes are retried with back-off. In the **confirm** pass the stops are sent again and replies are attributed. Only a reply to a stop counts as an acknowledgement.
+  4. Pineapples works in every phase. After a session has ended, a press re-sends the stop to an identified device (a "standalone stop", reported as pending, acknowledged, sent or unconfirmed). No session can start while one is being sent. A press never starts or resumes output.
+  Each step is recorded in the diagnostics stop lifecycle. Tested in `EmergencyStopTest` and `MultiActuatorSessionTest`.
 - **Honest stop reporting:** `ACKNOWLEDGED` (device replied "OK;"), `COMMAND_SENT` (written, no reply), `UNCONFIRMED` (not delivered). Unless the stop is acknowledged, the UI and the notification tell the user to switch the device off manually. A late "OK" from an earlier command is never counted as the stop acknowledgement, so the reporting errs towards under-confirming.
 - **Never interpreted as feedback:** stops of every kind (emergency, notification, time, battery, daily, connection loss, profile change, wellbeing check-in, wipe, uninstall). The learner can only receive explicit `FeedbackKind` values, and the type system has no kind for these events.
 - **No automatic resumption:** nothing calls `start` except an explicit user action through `beginSession`. Reconnecting, charging, restoring a backup, switching profile and relaunching the app never start a session.
@@ -49,6 +54,8 @@ Profiles are optional local records, not accounts. Each one has its own name, em
 
 `SessionService` is a foreground service of type `connectedDevice`, started only when a session starts. It holds a partial wake lock that is bounded by the session limit plus 2 minutes and released when the session ends. The wake lock is needed because the output loop and the limit timer must run with the screen off. The service uses `START_NOT_STICKY` and never restarts. If the system destroys it mid-session, the session ends with `SERVICE_UNAVAILABLE`.
 
+Android 14 refuses a `connectedDevice` foreground service when Bluetooth permission has not been granted. A real session then ends with `SERVICE_UNAVAILABLE`, as before. A session on the simulated device (which needs no Bluetooth) continues while Velvet is open, and diagnostics record why (`VelvetCore.onForegroundUnavailable`).
+
 The notification uses a system chronometer, so it needs no per-second updates. Its **Stop session** action is a non-exported broadcast that reaches `VelvetCore` without the UI.
 
 While a session runs, `SessionOutbox` writes an encrypted "active" marker every 30 seconds. If the process is killed, the next launch records the session as `APP_TERMINATED`, with an approximate duration and an unconfirmed stop, and warns the user.
@@ -56,7 +63,7 @@ While a session runs, `SessionOutbox` writes an encrypted "active" marker every 
 ## Storage
 
 - **Database:** SQLite3MultipleCiphers (via `package:sqlite3` build hooks), encrypted with ChaCha20-Poly1305. The 256-bit random key lives in `flutter_secure_storage` (RSA-OAEP-wrapped in the Android Keystore). The file is in `noBackupFilesDir`.
-- **Schema:** versioned with `PRAGMA user_version`. Migrations are append-only, and each runs in a transaction with its version bump. v1 holds settings, sessions, feedback and devices; v2 adds profiles and moves existing data to the default profile; v3 (1.3.0) adds two nullable columns, `sessions.channels_json` (per-motor traces) and `feedback_events.motor_count`, so every existing row keeps its meaning. v4 (1.4.0) adds the four Resonance music tables and touches no existing table. A newer schema is refused, never "repaired".
+- **Schema:** versioned with `PRAGMA user_version`. Migrations are append-only, and each runs in a transaction with its version bump. v1 holds settings, sessions, feedback and devices; v2 adds profiles and moves existing data to the default profile; v3 (1.3.0) adds two nullable columns, `sessions.channels_json` (per-motor traces) and `feedback_events.motor_count`, so every existing row keeps its meaning. v4 (1.4.0) adds the four Resonance music tables and touches no existing table. v5 (1.5.0) adds `echo_profiles` and `echo_recordings` and touches no existing table. A newer schema is refused, never "repaired".
 - **Bad data:** if the database cannot be decrypted, nothing is deleted. The user sees a recovery screen with *Try again* or a confirmed *Reset*, and Pineapples is still available there.
 - **Outbox:** finished sessions written natively (AES-GCM, Keystore key, `AtomicFile`) are committed to the database in one transaction and acknowledged only afterwards. Ingestion is idempotent.
 
@@ -67,11 +74,28 @@ While a session runs, `SessionOutbox` writes an encrypted "active" marker every 
 - Lock-screen notifications show only "Velvet · Session active".
 - Recents previews are hidden by default (`setRecentsScreenshotEnabled(false)` on Android 13+, `FLAG_SECURE` on 11–12). Screenshot blocking and the biometric or device-credential app lock are optional. The lock screen still offers Pineapples during a session.
 - Resonance (1.4.0) adds only `FOREGROUND_SERVICE_MEDIA_PLAYBACK`. Music is read through per-folder or per-file SAF grants, with no storage-wide permission, no microphone and no network data source; see `docs/RESONANCE.md`.
+- Echo (1.5.0) adds no permission: recordings come from the SAF file picker and are copied into `noBackupFilesDir`. There is no microphone access.
+- The diagnostics export (1.5.0) is built on the phone, leaves out device addresses, model names and serial numbers, and is only copied or saved by the user.
 - Release builds log nothing (`logDiagnostic` is compiled out), and debug logs carry operation names only.
 
 ## Resonance (music)
 
-Resonance (1.4.0) is a separate subsystem with no reference to `VelvetCore`. `ResonanceService` is a Media3 `MediaSessionService` running ExoPlayer, with a custom audio processor that feeds the music analyser before volume is applied. The activity talks to it through a `MediaController` in `ResonanceBridge`. The UI talks to the bridge through its own method and event channels (`velvet/resonance*`). Playback runs on Media3's thread and the session pipeline runs on the core thread, so music cannot delay emergency stop, BLE or cutoffs. Rendering follows the same rules as the rest of the app: the visualiser redraws only when an analysis frame arrives, frames are sent only while a visualiser is visible and music plays, and nothing is sent with the screen off. Full details, accuracy and measurements are in `docs/RESONANCE.md`.
+Resonance (1.4.0) is a separate subsystem: its player and service have no reference to `VelvetCore`, and since 1.5.0 the core only reads its analysis (see Following the music below). `ResonanceService` is a Media3 `MediaSessionService` running ExoPlayer, with a custom audio processor that feeds the music analyser before volume is applied. The activity talks to it through a `MediaController` in `ResonanceBridge`. The UI talks to the bridge through its own method and event channels (`velvet/resonance*`). Playback runs on Media3's thread and the session pipeline runs on the core thread, so music cannot delay emergency stop, BLE or cutoffs. Rendering follows the same rules as the rest of the app: the visualiser redraws only when an analysis frame arrives, frames are sent only while a visualiser is visible and music plays, and nothing is sent with the screen off. Full details, accuracy and measurements are in `docs/RESONANCE.md`.
+
+### Following the music (1.5.0, simulated device only)
+
+A session started with *Follow music* uses `PatternSource.MUSIC`. `MusicFollower` reads Resonance's analysis through its own `AnalysisHub` read cursor (so the visualiser and the follower never take each other's onsets), using `MusicClock` to find the frame being heard now. It returns a requested level per channel, and `SessionRuntime` applies every cap exactly as for patterns. Paused music or missing analysis gives 0. Music never starts a session.
+
+`SafetyController.MUSIC_ON_PHYSICAL_DEVICES` is `false`: the core refuses a music-sourced session on any physical device, and the UI offers it only with the simulated device. Changing this needs physical validation first.
+
+## Echo (voice recordings)
+
+Echo (1.5.0) is a separate process-wide `EchoEngine` (its own ExoPlayer, no audio focus) behind `EchoBridge` (`velvet/echo*` channels). Its only links to the core are an emergency listener (Pineapples → `stopNow("pineapples")`) and a diagnostics provider. It never starts from a session or from music. See `docs/ECHO.md`.
+
+## Simulated device and diagnostics
+
+- `SimulatedDeviceAdapter` (1.5.0) is a pretend two-motor device behind the same `DeviceAdapter` interface. It never transmits anything: there is no Bluetooth link. Every screen that shows a device labels it as simulated, and the stopped screen adds "(simulated device: nothing physical)". It is connected only from Developer diagnostics.
+- `Diagnostics` (core) is a bounded recorder of the requested and actual output per tick, commands by stage (to radio, written, answered, no reply, failed, dropped), stop-lifecycle events, transitions and errors. The diagnostics centre shows it with the pattern's internal state, music path and Echo state, and builds a redacted text export.
 
 ## Rendering and battery
 

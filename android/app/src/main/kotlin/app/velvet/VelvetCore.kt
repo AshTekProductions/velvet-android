@@ -445,7 +445,29 @@ class VelvetCore private constructor(private val app: Context) {
         }
     }
 
+    /** True while a session runs on the simulated device: nothing physical to supervise. */
+    @Volatile private var simulatedSession = false
+
+    /**
+     * The session's foreground service could not run. On a real device the session
+     * ends: it must never run unsupervised. On the simulated device nothing physical
+     * is driven, so the session continues while Velvet is open, and diagnostics say why.
+     */
+    fun onForegroundUnavailable() {
+        if (simulatedSession) {
+            scheduler.post {
+                runtime.diagnostics.error(
+                    "Foreground service refused by Android (Bluetooth permission not granted): " +
+                        "simulated session continues only while Velvet is open",
+                )
+            }
+        } else {
+            requestStop(StopReason.SERVICE_UNAVAILABLE)
+        }
+    }
+
     fun onServiceDestroyed() {
+        if (simulatedSession) return
         scheduler.postAtFront { runtime.stop(StopReason.SERVICE_UNAVAILABLE) }
     }
 
@@ -500,6 +522,7 @@ class VelvetCore private constructor(private val app: Context) {
             activeLimitMs = snapshot.effectiveLimitMs
             activeStartedElapsed = scheduler.nowElapsedMs() - snapshot.elapsedMs
             sessionActive = true
+            simulatedSession = hub.snapshot().simulated
             battery.start()
             hub.onSessionStarted()
             io.execute { writeMarkerSafely(snapshot) }
@@ -507,13 +530,14 @@ class VelvetCore private constructor(private val app: Context) {
                 try {
                     SessionService.start(app)
                 } catch (e: RuntimeException) {
-                    requestStop(StopReason.SERVICE_UNAVAILABLE)
+                    onForegroundUnavailable()
                 }
             }
         }
 
         override fun onSessionFinished(record: SessionRecord, snapshot: SessionSnapshot) {
             sessionActive = false
+            simulatedSession = false
             battery.stop()
             hub.onSessionEnded()
             io.execute {

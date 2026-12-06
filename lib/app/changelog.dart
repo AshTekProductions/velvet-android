@@ -20,6 +20,35 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.5.0',
+    versionCode: 10,
+    changes: <String>[
+      'Controlled-validation beta. The stop has been tested only in automated '
+          'tests and on a simulated device, not with a physical device. Always be '
+          'ready to switch your device off by hand.',
+      'Pineapples rebuilt: one press ends the session, cancels every queued '
+          'motor command, sends the stop to every motor twice and stops any '
+          'voice. Pressing again is always safe. The stopped screen says '
+          'plainly whether the device answered the stop.',
+      'Sessions vary more: patterns now build towards your limit, change '
+          'shape over time and use both motors independently on two-motor '
+          'devices. Preferences now say when each change takes effect.',
+      'New: Echo, your own voice recordings. Import audio files, trim, rename '
+          'and set each clip\'s level. Master volume, a maximum, mute, a limiter '
+          'and fades. Preview starts quiet and Echo never raises your volume. '
+          'Headphones-only by default; it stops if headphones disconnect or a '
+          'call starts. Off until you agree to it, per profile.',
+      'New: Home shows a plain summary of your device, profile, music and '
+          'voice. A clearly labelled simulated device in Developer diagnostics '
+          'lets you try everything without controlling anything physical.',
+      'Developer diagnostics now shows what the session engine is doing, an '
+          'output graph, every command and its answer, and each stop step, '
+          'with an export that leaves out personal data.',
+      'Following the music works only with the simulated device in this '
+          'build. Your profiles, preferences, history, music and settings are kept.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.4.0',
     versionCode: 9,
     changes: <String>[

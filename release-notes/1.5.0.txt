@@ -1,0 +1,28 @@
+Velvet 1.5.0 (beta, controlled validation): repair, Echo and diagnostics
+
+This build is for controlled validation. Pineapples, the stop and two-motor output have been tested in automated tests and with Velvet's simulated device only. They have NOT been confirmed with a physical device. Always be ready to switch your device off by hand.
+
+Pineapples and stopping
+- One press ends the session at once. Every queued motor command is cancelled, the stop is sent to every motor twice, and any Echo voice stops immediately without a fade. Pressing again is always safe.
+- The stopped screen says plainly what happened: whether the device answered the stop, or that the stop was only sent and you should check the device yourself. Pineapples stays on that screen while a device is connected.
+- The 60-minute hard limit and the low-battery stop are unchanged.
+
+Sessions
+- Patterns are less repetitive: they build from your starting intensity towards your limit, change shape over time, and drive both motors independently on two-motor devices.
+- Preferences now say when changes take effect: pattern changes apply from your next session, while motor on/off and motor limits apply as soon as you save. Pineapples and every safety stop are always immediate.
+
+New: Echo, your own voice recordings
+- Import audio files with Android's file picker. Velvet keeps its own copy on this phone (up to 25 MB and 10 minutes per recording). Rename, delete, preview and trim them.
+- Master volume, a maximum level, mute, per-recording volume, level matching, a limiter and fade in/out. Previews start at 10% and Echo never raises your volume by itself.
+- Headphones only by default. Echo stops if headphones disconnect or a call starts, and Pineapples stops it at once.
+- Off until you agree to it, separately for each profile. It never records, never plays on its own and is not linked to sessions or Resonance music. Recordings and Echo settings can be included in encrypted backups.
+
+Usability
+- Home shows a plain summary: device (and whether it is real or simulated), profile, music and voice.
+- A simulated device in Settings > Developer diagnostics lets you try sessions, stopping, Echo and following the music without controlling anything physical. It is labelled everywhere it appears.
+- Following the music works only with the simulated device in this build.
+
+Diagnostics
+- Developer diagnostics shows what the session engine is doing, an output graph, every command and whether the device answered, each step of a stop, music analysis and Echo. You can copy or save a report; it stays on this phone and leaves out device addresses, names and serial numbers.
+
+Your profiles, preferences, history, music library and settings are kept. No new permissions. No accounts, cloud or telemetry.

@@ -85,7 +85,8 @@ class StoppedScreen extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                '${AftercareMessages.reasonLabel(reason)} · ${AftercareMessages.confirmationLabel(confirmation)}',
+                '${AftercareMessages.reasonLabel(reason)} · ${AftercareMessages.confirmationLabel(confirmation)}'
+                '${sessions.device.simulated ? ' (simulated device: nothing physical)' : ''}',
                 style: style.text.caption,
                 textAlign: TextAlign.center,
               ),

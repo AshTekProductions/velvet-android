@@ -262,16 +262,19 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen>
         title: 'Commands (since Velvet started)',
         rows: <(String, String)>[
           for (final MapEntry<Object?, Object?> k in counts.entries)
-            (
-              '${k.key}',
-              (k.value! as Map<Object?, Object?>).entries
-                  .where((MapEntry<Object?, Object?> e) => e.value != 0)
-                  .map(
-                    (MapEntry<Object?, Object?> e) =>
-                        '${_stage(e.key)} ${e.value}',
-                  )
-                  .join(' · '),
-            ),
+            if ((k.value! as Map<Object?, Object?>).values.any(
+              (Object? n) => n != 0,
+            ))
+              (
+                '${k.key}',
+                (k.value! as Map<Object?, Object?>).entries
+                    .where((MapEntry<Object?, Object?> e) => e.value != 0)
+                    .map(
+                      (MapEntry<Object?, Object?> e) =>
+                          '${_stage(e.key)} ${e.value}',
+                    )
+                    .join(' · '),
+              ),
           (
             'Queue depth now',
             _text((d['link'] as Map<Object?, Object?>?)?['queueDepth']),
@@ -279,8 +282,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen>
         ],
       ),
       Text(
-        'Handed to radio → written by Android → answered by the device. '
-        '"Answered" is the device\'s reply, not proof that the motor physically changed.',
+        simulated
+            ? 'Simulated device: these commands were recorded, not handed to any radio, '
+                  'and the "answers" come from the simulation.'
+            : 'Handed to radio → written by Android → answered by the device. '
+                  '"Answered" is the device\'s reply, not proof that the motor physically changed.',
         style: style.text.caption,
       ),
       EventList(
@@ -427,7 +433,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen>
           '${p.startingIntensityPercent}% of your limit (next session)',
       'Transitions': '${p.transition.name} (next session)',
       'Motor settings':
-          '${p.channelSettings.length} device types (next session)',
+          '${p.channelSettings.length} device types (applies as soon as saved)',
     };
   }
 

@@ -98,6 +98,59 @@ void main() {
       expect(core.starts.last.spec.source, PatternSource.pattern);
     });
 
+    // Preference coverage (docs/PREFERENCES.md): every saved session
+    // preference reaches the request the native engine receives.
+    test('every session preference reaches the engine request', () async {
+      final FakeCoreBridge core = FakeCoreBridge()..state = idleReadyState();
+      final AppServices s = buildServices(core: core);
+      await s.sessions.attach();
+      for (final (
+            IntensityStyle style,
+            Waveform waveform,
+            PatternFlow flow,
+            TransitionStyle transition,
+            int start,
+          )
+          in <(IntensityStyle, Waveform, PatternFlow, TransitionStyle, int)>[
+            (
+              IntensityStyle.high,
+              Waveform.intense,
+              PatternFlow.falling,
+              TransitionStyle.flowing,
+              30,
+            ),
+            (
+              IntensityStyle.slowBuild,
+              Waveform.steady,
+              PatternFlow.rising,
+              TransitionStyle.instant,
+              80,
+            ),
+          ]) {
+        s.profiles.save(
+          s.profiles.active.copyWith(
+            preferences: s.profiles.active.preferences.copyWith(
+              style: style,
+              waveform: waveform,
+              flow: flow,
+              mode: SessionMode.sadistic,
+              transition: transition,
+              startingIntensityPercent: start,
+            ),
+          ),
+        );
+        await s.sessions.start();
+        final PatternSpec sent = core.starts.last.spec;
+        expect(sent.style, style);
+        expect(sent.waveform, waveform);
+        expect(sent.flow, flow);
+        expect(sent.mode, SessionMode.sadistic);
+        // Outside adaptive mode the starting intensity is sent unchanged.
+        expect(sent.targetLevel, closeTo(start / 100, 1e-9));
+        expect(core.lastTransition, transition);
+      }
+    });
+
     test('restrictions are explained before a session is tried', () async {
       final FakeCoreBridge core = FakeCoreBridge()
         ..state = idleReadyState(phoneBattery: 12);

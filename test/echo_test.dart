@@ -511,6 +511,53 @@ void main() {
       },
     );
 
+    testWidgets(
+      'the session voice picker keeps Pineapples in reach and closes on play',
+      (WidgetTester tester) async {
+        final FakeCoreBridge core = FakeCoreBridge()..state = activeState();
+        final FakeEchoBridge b = FakeEchoBridge();
+        final AppServices s = buildServices(core: core, echo: b);
+        await s.echo.attach();
+        await s.sessions.attach();
+        s.echo.giveConsent();
+        await _import(s, b, 'Hush');
+        await tester.pumpWidget(
+          _app(
+            s,
+            Scaffold(
+              body: Builder(
+                builder: (BuildContext context) => TextButton(
+                  onPressed: () => showEchoPicker(context),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        expect(
+          find.bySemanticsLabel('Pineapples. Stop immediately.'),
+          findsOneWidget,
+          reason: 'the sheet covers the session screen\'s Pineapples',
+        );
+        // Tapping the row, not just the small play icon, plays the clip.
+        await tester.tap(find.text('Hush'));
+        await tester.pumpAndSettle();
+        expect(b.played, hasLength(1));
+        expect(find.text('Hush'), findsNothing, reason: 'the sheet closed');
+
+        // Pineapples in the sheet stops the session and the voice.
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.bySemanticsLabel('Pineapples. Stop immediately.'),
+        );
+        await tester.pumpAndSettle();
+        expect(core.calls, contains('emergencyStop'));
+      },
+    );
+
     testWidgets('what is playing is always visible with a stop button', (
       WidgetTester tester,
     ) async {

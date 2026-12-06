@@ -208,7 +208,10 @@ class _OutputPainter extends CustomPainter {
     if (samples.length < 2) return;
     final int first = ((samples.first! as Map<Object?, Object?>)['t'] as num)
         .toInt();
-    final int span = math.max(1, nowMs - first);
+    // The recorded window, so a finished session still fills the graph.
+    final int last = ((samples.last! as Map<Object?, Object?>)['t'] as num)
+        .toInt();
+    final int span = math.max(1, last - first);
     final int channels =
         ((samples.last! as Map<Object?, Object?>)['out'] as List<Object?>)
             .length;

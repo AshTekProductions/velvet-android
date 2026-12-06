@@ -104,17 +104,19 @@ class StatusSummary extends StatelessWidget {
   }
 
   _Line _musicLine(PlayerSnapshot p) {
-    final String? title = services.resonance.current?.title;
-    if (!p.connected || title == null) {
+    // Same name as the mini-player shows (falls back to the file name).
+    final String? title = services.resonance.current?.name;
+    if (title == null) {
       return const _Line(
         VelvetIcons.music,
         'No music playing',
         VelvetColors.muted,
       );
     }
+    final bool silent = services.resonance.settings.muted;
     final String state = p.playing
-        ? (p.muted ? 'Silent Resonance (playing silently)' : 'Playing')
-        : 'Paused';
+        ? (silent ? 'Silent Resonance (playing silently)' : 'Playing')
+        : (silent ? 'Paused · Silent Resonance on' : 'Paused');
     return _Line(
       VelvetIcons.music,
       'Music: $state · $title',

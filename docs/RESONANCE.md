@@ -1,6 +1,6 @@
 # Resonance (music), v1.4.0
 
-Resonance is a local music player inside Velvet. It plays files already on the phone, analyses them as they play and draws a visualiser from the analysis. It is independent of device sessions: music never starts, resumes or stops a session, and nothing in Resonance can reach the session core.
+Resonance is a local music player inside Velvet. It plays files already on the phone, analyses them as they play and draws a visualiser from the analysis. It is independent of device sessions: music never starts, resumes or stops a session, and nothing in Resonance can reach the session core. (Since 1.5.0 the core can read Resonance's analysis for a follow-music session, on the simulated device only.)
 
 ## Architecture
 
@@ -46,10 +46,20 @@ The v3 → v4 migration adds four tables to the encrypted database: `music_sourc
 
 ## Safety relationship to sessions
 
-- Resonance has no reference to `VelvetCore`. The tests check that every music action makes no core call.
+- Resonance's player and service have no reference to `VelvetCore`. The tests check that every music action makes no core call. Since 1.5.0 the core may read the analysis for a follow-music session (below), on the simulated device only.
 - Music never starts, resumes or stops a session. Ending a session doesn't stop music, and music doesn't keep a session alive.
 - During a session, compact music controls appear at the end of the scrollable session details. They are never pinned and never placed near Pineapples, and Pineapples works the same with music queued (tested on several screen sizes).
 - Audio runs on Media3's own playback thread and the main thread. The session tick, limits, emergency stop and BLE pipeline run on the core thread, so music cannot delay them.
+
+## Following the music (1.5.0): simulated device only
+
+A session can be started with *Follow music* (Home shortcut, shown only while the simulated device is connected). Output then follows the analysis of the music being heard: low hits and bass on motor 1, snare-like and cymbal-like hits plus mid and treble on motor 2, over a floor set by the music's loudness. Every session cap applies as usual, and paused music drives nothing (0%).
+
+- **Not available for physical devices in this build.** `SafetyController.MUSIC_ON_PHYSICAL_DEVICES = false`, so the native core refuses it for any real device, whatever the UI asks. Velvet never claims that a physical device moves to music.
+- Music still never starts a session. Starting music during a normal session doesn't change the pattern, and pausing music in a follow-music session drops output to 0 without ending the session.
+- The follower reads the analysis through its own cursor, so the visualiser keeps working unchanged.
+- Diagnostics show the music signal path: follower status, analysis frames and hits used, frames committed and held, the newest analysis position, the player position, and whether music on physical devices is allowed (false).
+- Verified: automated (`follow-music sessions are refused on physical devices and allowed on the simulation`, Dart `follow music asks the core for a music-sourced session`) and on the emulator with the simulated device (paused music → both motors 0%). Not verified with real hardware, and real-world timing is not measured.
 
 ## Analysis accuracy (synthetic fixtures, JVM tests)
 

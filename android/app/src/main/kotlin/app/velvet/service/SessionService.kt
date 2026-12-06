@@ -45,7 +45,7 @@ class SessionService : Service() {
         } catch (e: RuntimeException) {
             // ForegroundServiceStartNotAllowedException / SecurityException: the session
             // cannot safely continue in the background, so end it.
-            core.requestStop(StopReason.SERVICE_UNAVAILABLE)
+            core.onForegroundUnavailable()
             stopSelf()
             return START_NOT_STICKY
         }

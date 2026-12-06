@@ -308,7 +308,8 @@ class EchoEngine(context: Context) {
         "masterDb" to mix.masterDb,
         "maxDb" to mix.maxDb,
         "targetGainDb" to (current?.let { mix.gainDb(it.clipDb, it.preview) }),
-        "appliedGain" to processor.appliedGain,
+        // The processor only updates while audio flows; once stopped nothing plays.
+        "appliedGain" to (if (current == null) 0.0 else processor.appliedGain),
         "limiter" to mix.limiter,
         "audioFocus" to "none (never pauses or ducks music)",
     )
