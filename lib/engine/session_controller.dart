@@ -224,6 +224,25 @@ class SessionController extends ChangeNotifier {
   /// Today's use across every profile. Profile changes cannot reset it.
   Duration usedToday() => _sessions.usedSince(_startOfToday());
 
+  /// Why a session can't start right now, in plain words, or null if nothing
+  /// on this side prevents it. The native safety controller decides for itself;
+  /// this only explains it in advance.
+  String? get restriction {
+    final int? battery = _state.phoneBatteryPercent;
+    if (battery != null && SafetyPolicy.isPhoneBatteryTooLow(battery)) {
+      return 'Phone battery is at $battery%. Sessions need more than '
+          '${SafetyPolicy.lowBatteryPercent}%: charge your phone first.';
+    }
+    if (_state.session.standaloneStop == StandaloneStop.pending) {
+      return 'A stop is still being sent to your device.';
+    }
+    final Duration? remaining = buildLimits().dailyRemaining;
+    if (remaining != null && remaining < const Duration(minutes: 1)) {
+      return "Today's session limit is used up. It resets at midnight.";
+    }
+    return null;
+  }
+
   /// True when the person might appreciate a gentle suggestion to rest first.
   bool shouldSuggestRest() =>
       _settings.wellbeing.restReminders &&
@@ -282,9 +301,17 @@ class SessionController extends ChangeNotifier {
   }
 
   /// Start a session only on an explicit user action. Never called automatically.
-  Future<StartOutcome> start({PatternSpec? replay}) async {
+  ///
+  /// [followMusic] drives output from Resonance's analysis instead of the
+  /// pattern. The native core allows it only on the simulated device until it
+  /// has been validated physically (SafetyController.MUSIC_ON_PHYSICAL_DEVICES).
+  Future<StartOutcome> start({
+    PatternSpec? replay,
+    bool followMusic = false,
+  }) async {
     final Profile profile = _profiles.active;
-    final PatternSpec spec = buildSpec(profile, replay: replay);
+    PatternSpec spec = buildSpec(profile, replay: replay);
+    if (followMusic) spec = spec.copyWith(source: PatternSource.music);
     final String title = spec.style.sessionTitle;
     final String name = '$title #${_sessions.countWithTitle(title) + 1}';
     final SessionLimitsRequest limits = buildLimits();

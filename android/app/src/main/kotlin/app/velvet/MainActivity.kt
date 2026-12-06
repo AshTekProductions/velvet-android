@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import app.velvet.echo.EchoBridge
 import app.velvet.resonance.ResonanceBridge
 
 /**
@@ -16,6 +17,7 @@ import app.velvet.resonance.ResonanceBridge
 class MainActivity : FlutterFragmentActivity() {
     private var bridge: PlatformBridge? = null
     private var resonance: ResonanceBridge? = null
+    private var echo: EchoBridge? = null
     private var secureWindow = false
     private var recentsHidden = true
 
@@ -23,6 +25,7 @@ class MainActivity : FlutterFragmentActivity() {
         // Activity-result launchers must be registered before the activity is started.
         bridge = PlatformBridge(this)
         resonance = ResonanceBridge(this)
+        echo = EchoBridge(this)
         super.onCreate(savedInstanceState)
         applyWindowPrivacy()
     }
@@ -31,6 +34,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         bridge?.attach(flutterEngine)
         resonance?.attach(flutterEngine.dartExecutor.binaryMessenger)
+        echo?.attach(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onStart() {
@@ -50,6 +54,8 @@ class MainActivity : FlutterFragmentActivity() {
         bridge = null
         resonance?.detach()
         resonance = null
+        echo?.detach()
+        echo = null
         super.onDestroy()
     }
 

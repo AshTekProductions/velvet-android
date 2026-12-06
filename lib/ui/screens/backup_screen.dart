@@ -33,6 +33,7 @@ class _BackupScreenState extends State<BackupScreen> {
   bool _safety = true;
   bool _history = true;
   bool _learning = true;
+  bool _echo = true;
   Set<int>? _profiles;
   bool _busy = false;
 
@@ -63,6 +64,7 @@ class _BackupScreenState extends State<BackupScreen> {
           safetyLimits: _safety,
           sessionHistory: _history,
           learning: _learning,
+          echo: _echo,
           profileIds:
               _profiles ??
               services.profiles.profiles.map((Profile p) => p.id).toSet(),
@@ -182,6 +184,18 @@ class _BackupScreenState extends State<BackupScreen> {
             style: style.text.body,
           ),
         ),
+        CheckboxListTile(
+          value: _echo,
+          onChanged: (bool? v) => setState(() => _echo = v!),
+          title: Text(
+            'Echo voice settings and recordings (for included profiles)',
+            style: style.text.body,
+          ),
+          subtitle: Text(
+            'Recordings are included while their audio totals up to 8 MB; the rest are listed but not restored.',
+            style: style.text.caption,
+          ),
+        ),
         const SectionHeader('Profiles'),
         for (final Profile p in profiles)
           CheckboxListTile(
@@ -246,6 +260,9 @@ class _RestoreReviewState extends State<_RestoreReview> {
   late bool _safety = widget.contents.safety != null;
   late bool _history = widget.contents.sessions.isNotEmpty;
   late bool _learning = widget.contents.hasLearning;
+  late bool _echo = widget.contents.profiles.any(
+    (BackupProfile p) => p.echo != null,
+  );
   late final Set<String> _profiles = widget.contents.profiles
       .map((BackupProfile p) => p.profile.name)
       .toSet();
@@ -259,14 +276,17 @@ class _RestoreReviewState extends State<_RestoreReview> {
         sessionHistory: _history,
         learning: _learning,
         profileNames: _profiles,
+        echo: _echo,
       );
       services.settings.reload();
       services.profiles.reload();
+      services.echo.reload();
       services.sessions.notifyArchiveChanged();
       showVelvetMessage(
         context,
         'Restored ${report.profilesRestored} profiles and ${report.sessionsRestored} sessions.'
-        '${report.safetyLimitsKeptStricter ? ' Your stricter safety limits were kept.' : ''}',
+        '${report.safetyLimitsKeptStricter ? ' Your stricter safety limits were kept.' : ''}'
+        '${report.echoRecordingsRestored + report.echoRecordingsSkipped == 0 ? '' : ' Echo: ${report.echoRecordingsRestored} recordings restored${report.echoRecordingsSkipped == 0 ? '' : ', ${report.echoRecordingsSkipped} not included or already present'}.'}',
       );
       Navigator.of(context).pop();
     } on Exception {
@@ -324,6 +344,15 @@ class _RestoreReviewState extends State<_RestoreReview> {
             value: _learning,
             onChanged: (bool? v) => setState(() => _learning = v!),
             title: Text('Learning data', style: style.text.body),
+          ),
+        if (c.profiles.any((BackupProfile p) => p.echo != null))
+          CheckboxListTile(
+            value: _echo,
+            onChanged: (bool? v) => setState(() => _echo = v!),
+            title: Text(
+              'Echo voice settings and recordings',
+              style: style.text.body,
+            ),
           ),
         for (final BackupProfile p in c.profiles)
           CheckboxListTile(

@@ -7,6 +7,7 @@ import '../../engine/core_state.dart';
 import '../../engine/session_controller.dart';
 import '../../storage/session_repository.dart';
 import '../components/panels.dart';
+import '../components/pineapples_button.dart';
 import '../components/velvet_button.dart';
 import '../components/velvet_page.dart';
 import '../theme/velvet_theme.dart';
@@ -61,6 +62,22 @@ class StoppedScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
+              // While a device is still connected, one press tells every motor
+              // to stop again. Always available here, most of all when the
+              // stop could not be confirmed.
+              if (sessions.device.isReady) ...<Widget>[
+                PineapplesButton(onStop: sessions.emergencyStop, compact: true),
+                const SizedBox(height: 6),
+                Text(
+                  standaloneStopText(
+                    s.standaloneStop,
+                    sessions.device.simulated,
+                  ),
+                  style: style.text.caption,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+              ],
               NoticePanel(
                 title: message.title,
                 body: message.body,
@@ -68,7 +85,8 @@ class StoppedScreen extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                '${AftercareMessages.reasonLabel(reason)} · ${AftercareMessages.confirmationLabel(confirmation)}',
+                '${AftercareMessages.reasonLabel(reason)} · ${AftercareMessages.confirmationLabel(confirmation)}'
+                '${sessions.device.simulated ? ' (simulated device: nothing physical)' : ''}',
                 style: style.text.caption,
                 textAlign: TextAlign.center,
               ),
@@ -101,4 +119,22 @@ class StoppedScreen extends StatelessWidget {
       },
     );
   }
+}
+
+/// What the last press of Pineapples on this screen achieved, in plain words.
+String standaloneStopText(StandaloneStop? stop, bool simulated) {
+  final String prefix = simulated ? 'Simulated device: ' : '';
+  return prefix +
+      switch (stop) {
+        null => 'Press to tell every motor to stop again.',
+        StandaloneStop.pending => 'Sending the stop to every motor…',
+        StandaloneStop.acknowledged =>
+          'Every motor answered the stop. Velvet still cannot see the '
+              'device: check it has stopped.',
+        StandaloneStop.commandSent =>
+          'The stop was sent to every motor, but the device did not answer. '
+              'Check it has stopped; switch it off by hand if not.',
+        StandaloneStop.unconfirmed =>
+          'The stop could not be sent. Switch the device off by hand.',
+      };
 }

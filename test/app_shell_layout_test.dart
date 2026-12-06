@@ -95,7 +95,9 @@ void main() {
         final Map<String, Finder> tabs = <String, Finder>{
           'Home': find.text('Velvet'),
           'Archive': find.text('The Archive'),
-          'Preferences': find.text('Shape your sessions to your taste.'),
+          'Preferences': find.textContaining(
+            'Shape your sessions to your taste.',
+          ),
           'Settings': find.text('Connected devices'),
         };
         for (final MapEntry<String, Finder> tab in tabs.entries) {

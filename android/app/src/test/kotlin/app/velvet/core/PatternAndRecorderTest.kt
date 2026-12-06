@@ -27,15 +27,20 @@ class PatternAndRecorderTest {
     }
 
     @Test
-    fun zeroTargetMeansZeroOutput() {
-        val spec = PatternSpec(IntensityStyle.HIGH, Waveform.INTENSE, PatternFlow.RISING, SessionMode.SADISTIC, 0.0, 1)
-        assertEquals(0.0, PatternEngine.levelAt(spec, 300_000), 0.0)
+    fun startingShareSetsTheFirstLevelAndTheBuildReachesTheLimit() {
+        val spec = PatternSpec(IntensityStyle.SLOW_BUILD, Waveform.STEADY, PatternFlow.WAVE, SessionMode.ADAPTIVE, 0.4, 1)
+        val first = PatternEngine.evaluate(spec, 0)
+        assertEquals(0.4, first.buildLevel, 1e-9)
+        assertTrue(first.level <= 0.4)
+        val built = PatternEngine.evaluate(spec, (PatternEngine.buildSeconds(IntensityStyle.SLOW_BUILD) * 1000).toLong())
+        assertEquals(1.0, built.buildLevel, 1e-9)
     }
 
     @Test
     fun slowBuildStartsGently() {
-        val spec = PatternSpec(IntensityStyle.SLOW_BUILD, Waveform.STEADY, PatternFlow.RISING, SessionMode.ADAPTIVE, 1.0, 1)
-        assertTrue(PatternEngine.levelAt(spec, 0) < 0.4)
+        val spec = PatternSpec(IntensityStyle.SLOW_BUILD, Waveform.STEADY, PatternFlow.RISING, SessionMode.ADAPTIVE, 0.3, 1)
+        assertTrue(PatternEngine.levelAt(spec, 0) < 0.35)
+        assertTrue(PatternEngine.levelAt(spec, 60_000) < PatternEngine.evaluate(spec, 240_000).buildLevel)
     }
 
     @Test

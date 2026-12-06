@@ -76,7 +76,11 @@ void main() {
           v3.db.select('SELECT count(*) AS n FROM profiles;').first['n'] as int;
       v3.close();
 
-      final VelvetDatabase v4 = VelvetDatabase.open(path, hexKey: null);
+      final VelvetDatabase v4 = VelvetDatabase.open(
+        path,
+        hexKey: null,
+        migrations: defaultMigrations.sublist(0, 4),
+      );
       expect(v4.version, 4);
       expect(SessionRepository(v4).byId('kept')!.name, 'Edge #4');
       expect(

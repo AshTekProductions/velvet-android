@@ -15,6 +15,10 @@ class SessionRuntime(
     private val scheduler: Scheduler,
     private val idGenerator: () -> String,
     private val tickIntervalMs: Long = DEFAULT_TICK_MS,
+    /** Runtime evidence for the diagnostics centre; bounded. */
+    val diagnostics: DiagnosticsRecorder = DiagnosticsRecorder(scheduler::nowElapsedMs),
+    /** Levels from the music being heard, for [PatternSource.MUSIC] sessions. */
+    private val music: MusicLevelSource? = null,
 ) {
     interface Listener {
         fun onSnapshot(snapshot: SessionSnapshot)
@@ -67,12 +71,71 @@ class SessionRuntime(
     private var breakTask: Cancellable? = null
     private var stopGuardTask: Cancellable? = null
 
+    /** Stop sent by Pineapples outside a running session; see [SessionSnapshot.standaloneStop]. */
+    private var standaloneStop: String? = null
+    private var standaloneSeq = 0
+
+    /** Latest algorithm state of channel 0, for diagnostics. */
+    var lastPatternState: PatternState? = null
+        private set
+
     val isActive: Boolean get() = phase == SessionPhase.ACTIVE
     val isBusy: Boolean get() = phase == SessionPhase.ACTIVE || phase == SessionPhase.STOPPING
+
+    /** Source of the running (or last) session. */
+    val source: PatternSource? get() = spec?.source
+
+    val musicStatus: String? get() = if (spec?.source == PatternSource.MUSIC) music?.status else null
+    val musicFramesUsed: Long get() = music?.framesUsed ?: 0
+    val musicHitsUsed: Long get() = music?.hitsUsed ?: 0
 
     fun attachAdapter(newAdapter: DeviceAdapter?) {
         checkThread()
         adapter = newAdapter
+        diagnostics.transition(
+            if (newAdapter == null) "Device released" else "Device attached: ${newAdapter.descriptor.modelName ?: "not yet identified"}",
+        )
+    }
+
+    /**
+     * Pineapples. Always does something, whatever the phase:
+     *  - ACTIVE: ends the session (token revoked first, output dropped, every
+     *    motor told to stop).
+     *  - STOPPING: the stop already running continues; nothing is restarted.
+     *  - otherwise, with an identified device: every motor is told to stop
+     *    again, so a device left running after an earlier unconfirmed stop
+     *    (or by anything else) is stopped by one press.
+     * Never starts or resumes anything.
+     */
+    fun emergencyStop() {
+        checkThread()
+        diagnostics.stopEvent("Pineapples pressed (session ${phase.name})")
+        when (phase) {
+            SessionPhase.ACTIVE -> stop(StopReason.EMERGENCY_STOP)
+            SessionPhase.STOPPING -> diagnostics.stopEvent("A stop is already in progress; it continues")
+            else -> standaloneDeviceStop()
+        }
+    }
+
+    private fun standaloneDeviceStop() {
+        val device = adapter
+        if (device == null || device.linkState != DeviceLinkState.READY || device.capabilities == null) {
+            diagnostics.stopEvent("No identified device connected: nothing to send")
+            return
+        }
+        val seq = ++standaloneSeq
+        standaloneStop = STANDALONE_PENDING
+        diagnostics.stopEvent("Every motor told to stop (no session running)")
+        publish()
+        device.stop { confirmation ->
+            val done = Runnable {
+                if (seq != standaloneSeq) return@Runnable
+                standaloneStop = confirmation.name
+                diagnostics.stopEvent("Stop outside a session: ${confirmation.name}")
+                publish()
+            }
+            if (scheduler.isOnSchedulerThread()) done.run() else scheduler.post(done)
+        }
     }
 
     fun onPhoneBattery(percent: Int) {
@@ -114,6 +177,11 @@ class SessionRuntime(
         if (!SafetyController.anyChannelEnabled(request.limits, channels)) {
             return StartResult.Refused(StartRefusal.NO_OUTPUT_ENABLED)
         }
+        SafetyController.checkSource(request.spec.source, device.simulated)?.let { return StartResult.Refused(it) }
+        // A stop still being sent (for example from Pineapples with no session) finishes first.
+        if (device.stopInProgress || standaloneStop == STANDALONE_PENDING) {
+            return StartResult.Refused(StartRefusal.STOP_IN_PROGRESS)
+        }
         val token = ++tokenCounter
         activeToken = token
         device.beginSession(token)
@@ -143,7 +211,16 @@ class SessionRuntime(
         } else {
             emptyList()
         }
+        standaloneStop = null
+        standaloneSeq++
+        lastPatternState = null
+        music?.release()
         phase = SessionPhase.ACTIVE
+        diagnostics.transition(
+            "IDLE → ACTIVE: ${request.spec.source.name.lowercase()} " +
+                "${request.spec.style}/${request.spec.waveform}/${request.spec.flow}/${request.spec.mode}, " +
+                "start ${(request.spec.targetLevel * 100).toInt()}% of limit, transition ${request.transition}",
+        )
 
         val id = sessionId!!
         scheduleLimit(token)
@@ -160,7 +237,10 @@ class SessionRuntime(
     fun updateSpec(newSpec: PatternSpec) {
         checkThread()
         if (phase != SessionPhase.ACTIVE) return
-        spec = newSpec
+        val old = spec
+        // The source of a running session never changes: music and pattern sessions are started explicitly.
+        spec = newSpec.copy(source = old?.source ?: newSpec.source)
+        diagnostics.transition("Pattern changed to ${newSpec.waveform}/${newSpec.flow}, start ${(newSpec.targetLevel * 100).toInt()}%")
         publish()
     }
 
@@ -187,6 +267,9 @@ class SessionRuntime(
         activeToken = NO_TOKEN
         cancelTimers()
         phase = SessionPhase.STOPPING
+        diagnostics.stopEvent("Session invalidated (${reason.name}): output token revoked, timers cancelled")
+        diagnostics.transition("ACTIVE → STOPPING (${reason.name})")
+        music?.release()
         stopReason = reason
         endElapsedMs = scheduler.nowElapsedMs()
         currentPercent = 0
@@ -204,10 +287,15 @@ class SessionRuntime(
         }
         val device = adapter
         if (device == null || device.linkState != DeviceLinkState.READY) {
+            diagnostics.stopEvent("No connected device to send the stop to")
             complete(StopConfirmation.UNCONFIRMED)
             return
         }
-        stopGuardTask = scheduler.postDelayed(STOP_GUARD_MS) { complete(StopConfirmation.UNCONFIRMED) }
+        stopGuardTask = scheduler.postDelayed(STOP_GUARD_MS) {
+            diagnostics.stopEvent("Stop not resolved within ${STOP_GUARD_MS} ms: reported as unconfirmed")
+            complete(StopConfirmation.UNCONFIRMED)
+        }
+        diagnostics.stopEvent("Stop commands queued ahead of everything else")
         device.stop { confirmation ->
             if (scheduler.isOnSchedulerThread()) complete(confirmation) else scheduler.post { complete(confirmation) }
         }
@@ -234,6 +322,7 @@ class SessionRuntime(
             stopConfirmation = stopConfirmation,
             breakReminderCount = breakReminderCount,
             channelPercents = channelPercents,
+            standaloneStop = standaloneStop,
         )
     }
 
@@ -263,12 +352,23 @@ class SessionRuntime(
             return
         }
 
-        // 1. Pattern, per channel. 2. Caps applied before smoothing, so the
-        // shaper never aims above a limit. 3. Smoothing. 4. Caps again, as the
-        // final word, so smoothing can never carry output over a limit.
+        // 1. Request per channel, as a share (0..1) of that channel's limit:
+        //    from the pattern, or from the music being heard.
+        // 2. Scaled into each channel's cap, so the shape survives any limit
+        //    and the shaper never aims above one. 3. Smoothing. 4. Caps again,
+        //    as the final word, so smoothing can never carry output over a limit.
         val caps = SafetyController.channelCaps(currentLimits, channels)
-        val requested = currentChoreography.levelsAt(currentSpec, elapsed)
-        for (i in requested.indices) requested[i] = minOf(requested[i], caps[i])
+        val shares = when (currentSpec.source) {
+            PatternSource.PATTERN -> {
+                lastPatternState = PatternEngine.evaluate(currentSpec, elapsed)
+                currentChoreography.levelsAt(currentSpec, elapsed)
+            }
+            PatternSource.MUSIC -> music?.levels(channels.size, elapsed) ?: DoubleArray(channels.size)
+        }
+        val requested = DoubleArray(channels.size) { i ->
+            val share = shares.getOrElse(i) { 0.0 }
+            (if (share.isNaN()) 0.0 else share.coerceIn(0.0, 1.0)) * caps[i]
+        }
         val shaped = currentShaper.advance(requested, elapsed - lastTickElapsed)
         lastTickElapsed = elapsed
         val frame = SafetyController.clampFrame(shaped, currentLimits, channels)
@@ -281,6 +381,7 @@ class SessionRuntime(
             if (token != activeToken || phase != SessionPhase.ACTIVE) return
         }
         val percents = channels.map { frame[it.index] * 100 / it.maxStep }
+        diagnostics.onOutput(OutputSample(elapsed, requested.map { (it * 100).toInt() }, percents))
         // The archive records the strongest channel, the conservative summary.
         val percent = percents.max()
         recorder.record(elapsed, percent)
@@ -340,6 +441,8 @@ class SessionRuntime(
         stopGuardTask = null
         stopConfirmation = confirmation
         phase = if (confirmation == StopConfirmation.UNCONFIRMED) SessionPhase.STOP_UNCONFIRMED else SessionPhase.STOPPED
+        diagnostics.stopEvent("Stop result: ${confirmation.name}")
+        diagnostics.transition("STOPPING → ${phase.name}")
         val (samples, interval) = recorder.downsample(MAX_GRAPH_POINTS)
         val record = SessionRecord(
             sessionId = sessionId!!,
@@ -389,6 +492,7 @@ class SessionRuntime(
 
     companion object {
         const val NO_TOKEN = 0L
+        const val STANDALONE_PENDING = "PENDING"
         const val DEFAULT_TICK_MS = 250L
         const val STOP_GUARD_MS = 4_000L
         const val CHECKPOINT_INTERVAL_MS = 30_000L

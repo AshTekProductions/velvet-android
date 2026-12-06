@@ -1,3 +1,51 @@
+# Implementation status, 2026-12-06 (v1.5.0+10, controlled-validation beta)
+
+## v1.5.0: repair, integration and usability milestone
+
+**Physical validation: none.** All results below are automated, simulated-device or emulator results. `safetyValidated` stays `false` for every model. The physical checklist is in `PHYSICAL_VALIDATION.md`.
+
+### Defects, root causes and fixes
+
+| Defect | Root cause | Fix | Evidence | Done? |
+|---|---|---|---|---|
+| Emergency stop unreliable on two motors (release blocker) | The stop for motor 2 waited behind motor 1's reply, and a lost first stop was not retried in time. A press after the session ended did nothing. | Token revoked first; queued output dropped; two-pass stop (deliver to every motor back to back, then confirm); write retries with back-off; standalone stop after a session; no start while a stop is pending; Echo stopped by emergency listener. | `EmergencyStopTest` (12), `MultiActuatorSessionTest`; emulator with simulated device: one press ended the session, stop ACKNOWLEDGED (simulated), voice track gone within 0.3 s | Automated + simulated only. **Not physically verified** |
+| Honest stop reporting | — (kept) | Stopped screen states the reason and whether the device answered; adds "(simulated device: nothing physical)"; warns to switch off by hand when unconfirmed. | `repair_milestone_test` ("never claims the device is physically stopped") | Yes (automated) |
+| Sessions repetitive / preferences had little effect | The starting level was applied as an absolute level, then clipped flat by the cap. The cycle shape repeated identically. Textures were too similar. | Start level is a share of the limit, scaled inside each channel cap; per-cycle variation of length and depth; retuned textures and transitions. | `PatternExecutionTest` (10 tests: distinct textures, opposite flows, build speeds, seeds, not pinned flat) | Automated + simulated |
+| Preferences not clearly applied | No indication of when changes take effect; motor settings and pattern settings behave differently. | Preferences screen and diagnostics state "next session" (pattern) vs "as soon as saved" (motors). Coverage matrix in `PREFERENCES.md`. | `every session preference reaches the engine request` | Yes (automated) |
+| Edge 2 dual-motor state | There was no way to see, per motor, whether a command was requested, sent, written or answered. | Diagnostics count every command by stage (to radio, written, answered, no reply, failed, dropped); per-motor requested vs actual output graph. | `MultiActuatorSessionTest`, diagnostics tests | Automated + simulated. **Not physically verified** |
+| Music sync could be misread as physical | — | Follow-music exists only for the simulated device (`MUSIC_ON_PHYSICAL_DEVICES = false`, enforced natively); labelled everywhere; music never starts a session. | Kotlin + Dart tests; emulator (paused music → 0%) | Yes (simulated only by design) |
+| Simulated session stopped by Android | Android 14 refuses a `connectedDevice` foreground service without `BLUETOOTH_CONNECT`. | Simulated sessions continue while Velvet is open and record why; real devices still stop with `SERVICE_UNAVAILABLE`. | Emulator | Emulator only |
+| Voice picker covered Pineapples; only the small ▶ played | Modal sheet over the session screen | Sheet carries its own Pineapples during a session; tapping a row plays and closes the sheet. | `echo_test` widget test; emulator | Yes |
+| Status unclear on Home | — | Status summary: device (real or simulated), profile, music, voice, restrictions; icon + text. | `repair_milestone_test`, layout tests | Yes |
+| Accessibility: buttons merged with nearby text | `VelvetButton` semantics not a container | `Semantics(container: true)` | Emulator UI dump | Yes |
+
+### New: Echo (see `ECHO.md`)
+
+Import, library, rename, delete, preview, trim; master, maximum, per-recording volume, mute, normalise, limiter, fades; per profile with consent; in encrypted backups; independent of Resonance and sessions; preview at 10%; headphones-only by default; stops on disconnect, calls and Pineapples (no fade). Schema v5 adds two tables; no existing table changed. No new permissions.
+
+### New: diagnostics centre
+
+Engine and pattern state, requested vs actual output graph per motor, commands by stage, stop lifecycle, transitions, errors, music signal path, Echo state, effective preferences and limits, and a redacted Copy/Save export. Simulated two-motor device (never transmits) connectable from diagnostics.
+
+### Tests
+
+- **Automated:** 329 Dart tests pass (1 tool test skipped); 307 Kotlin unit tests pass; analyzer and formatting clean.
+- **Emulator (Android 14, release-signed APK):**
+  - Upgrading 1.4.0 → 1.5.0 kept profiles, music library and resume state. "What's new" showed once.
+  - Simulated device: sessions ran with varied, independent motor levels.
+  - Pineapples: one press ended the session, and pressing again on the stopped screen re-sent the stop.
+  - Echo: import accepted good files and refused bad ones; playback was refused without headphones; voice playback and its Pineapples stop both worked.
+  - Follow music was at 0% while the music was paused.
+- **Physical:** none.
+
+### Not verified
+
+Physical stopping on any device; Edge 2 motor independence and placement; command acknowledgement behaviour on real firmware; Echo with real headphones and calls; TalkBack on a phone; battery and performance on a Pixel 5.
+
+### Open question
+
+Whether to enable *Follow music* for physical devices in a later validation build. It stays off until physical stop validation passes.
+
 # Implementation status, 2026-12-06 (v1.4.0+9 Resonance beta)
 
 ## v1.4.0: Resonance, local music with analysis (see `RESONANCE.md`)

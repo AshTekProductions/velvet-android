@@ -62,14 +62,18 @@ class LovenseCommandPipelineTest {
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
         assertEquals(listOf("Vibrate:10;", "Vibrate:0;"), written)
-        completeWrite()
+        completeWrite() // deliver pass written
         reply("OK;") // owed by the preempted Vibrate:10
-        reply("OK;") // the stop acknowledgement
+        reply("OK;") // answers the deliver pass: the confirm pass starts at once
+        assertEquals(listOf("Vibrate:10;", "Vibrate:0;", "Vibrate:0;"), written)
+        assertNull(result)
+        completeWrite()
+        reply("OK;") // the confirm pass acknowledgement
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
         scheduler.advanceBy(5_000)
-        assertEquals("pending level must never be sent after stop", 2, written.size)
+        assertEquals("pending level must never be sent after stop", 3, written.size)
         pipeline.setLevel(1, 12)
-        assertEquals(2, written.size)
+        assertEquals(3, written.size)
     }
 
     @Test
@@ -90,39 +94,69 @@ class LovenseCommandPipelineTest {
         completeWrite() // waiting for OK for Vibrate:10
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
-        completeWrite() // stop written
-        reply("OK;") // this is the late reply for Vibrate:10
+        completeWrite() // deliver pass written
+        reply("OK;") // the late reply for Vibrate:10
+        reply("OK;") // answers the deliver pass
         assertNull(result)
-        reply("OK;") // the real stop acknowledgement
+        completeWrite() // confirm pass written
+        assertNull("only the confirm pass can be acknowledged", result)
+        reply("OK;")
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
     }
 
     @Test
-    fun stopWithoutReplyRetriesThenReportsSentOnly() {
+    fun stopWithoutReplyIsWrittenThreeTimesThenReportedSentOnly() {
         pipeline.beginSession(1)
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
-        completeWrite()
-        scheduler.advanceBy(LovenseCommandPipeline.STOP_REPLY_TIMEOUT_MS)
+        completeWrite() // deliver
+        scheduler.advanceBy(LovenseCommandPipeline.STOP_SETTLE_MS)
         assertEquals(listOf("Vibrate:0;", "Vibrate:0;"), written)
-        completeWrite()
+        completeWrite() // confirm, unanswered
+        scheduler.advanceBy(LovenseCommandPipeline.STOP_REPLY_TIMEOUT_MS + LovenseCommandPipeline.STOP_RETRY_BACKOFF_MS)
+        assertEquals(3, written.size)
+        completeWrite() // retry, unanswered
         scheduler.advanceBy(LovenseCommandPipeline.STOP_REPLY_TIMEOUT_MS)
         assertEquals(StopConfirmation.COMMAND_SENT, result)
     }
 
     @Test
-    fun stopThatCannotBeWrittenIsUnconfirmed() {
+    fun stopThatCannotBeWrittenIsRetriedWithBackoffThenUnconfirmed() {
         acceptWrites = false
+        var attempts = 0
+        pipeline = LovenseCommandPipeline(scheduler, { attempts++; false }, { }).apply { outputScheme = OutputScheme.SINGLE }
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
+        assertEquals("first attempt is immediate", 1, attempts)
+        assertNull("a busy radio is given time, not given up on at once", result)
+        scheduler.advanceBy(2_000)
         assertEquals(StopConfirmation.UNCONFIRMED, result)
+        assertEquals(LovenseCommandPipeline.MAX_STOP_DELIVER_ATTEMPTS + LovenseCommandPipeline.MAX_STOP_ATTEMPTS, attempts)
+    }
+
+    @Test
+    fun aBusyRadioThatRecoversStillGetsTheStopOut() {
+        var refuse = 1
+        pipeline = LovenseCommandPipeline(scheduler, { bytes ->
+            if (refuse-- > 0) false else { written += String(bytes, Charsets.US_ASCII); true }
+        }, { }).apply { outputScheme = OutputScheme.SINGLE }
+        var result: StopConfirmation? = null
+        pipeline.stop { result = it }
+        assertTrue(written.isEmpty())
+        scheduler.advanceBy(LovenseCommandPipeline.STOP_RETRY_BACKOFF_MS)
+        assertEquals(listOf("Vibrate:0;"), written)
+        completeWrite()
+        reply("OK;")
+        completeWrite()
+        reply("OK;")
+        assertEquals(StopConfirmation.ACKNOWLEDGED, result)
     }
 
     @Test
     fun writeThatNeverCompletesTimesOut() {
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
-        scheduler.advanceBy(LovenseCommandPipeline.WRITE_TIMEOUT_MS * 3)
+        scheduler.advanceBy(LovenseCommandPipeline.WRITE_TIMEOUT_MS * 6 + 1_000)
         assertEquals(StopConfirmation.UNCONFIRMED, result)
     }
 
@@ -136,15 +170,32 @@ class LovenseCommandPipelineTest {
     }
 
     @Test
-    fun duplicateStopsShareOneCommand() {
+    fun duplicateStopsShareOneSequence() {
         val results = mutableListOf<StopConfirmation>()
         repeat(10) { pipeline.stop { results += it } }
         completeWrite()
         reply("OK;")
-        assertEquals(1, written.count { it == "Vibrate:0;" })
+        completeWrite()
+        reply("OK;")
+        assertEquals("one deliver and one confirm write", 2, written.count { it == "Vibrate:0;" })
         assertEquals(10, results.size)
         assertTrue(results.all { it == StopConfirmation.ACKNOWLEDGED })
     }
+
+    @Test
+    fun aStopAfterAnEarlierStopFinishedSendsAgain() {
+        var first: StopConfirmation? = null
+        pipeline.stop { first = it }
+        completeWrite(); reply("OK;"); completeWrite(); reply("OK;")
+        assertEquals(StopConfirmation.ACKNOWLEDGED, first)
+        var second: StopConfirmation? = null
+        pipeline.stop { second = it }
+        assertEquals("every press is sent again", 3, written.size)
+        completeWrite(); reply("OK;"); completeWrite(); reply("OK;")
+        assertEquals(StopConfirmation.ACKNOWLEDGED, second)
+        assertEquals(2, pipeline.stopSequences)
+    }
+
 
     @Test
     fun queriesAreBoundedAndAnswered() {

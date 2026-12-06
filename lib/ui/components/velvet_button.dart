@@ -94,6 +94,8 @@ class VelvetButton extends StatelessWidget {
     );
 
     return Semantics(
+      // Its own node, so screen readers never merge it into nearby text.
+      container: true,
       button: true,
       enabled: enabled,
       label: semanticLabel,

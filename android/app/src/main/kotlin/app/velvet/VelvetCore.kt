@@ -11,6 +11,11 @@ import app.velvet.bluetooth.DiscoveredDevice
 import app.velvet.bluetooth.ScanStatus
 import app.velvet.core.SafetyController
 import app.velvet.core.Cancellable
+import app.velvet.core.CommandKind
+import app.velvet.core.CommandStage
+import app.velvet.resonance.AnalysisHub
+import app.velvet.resonance.MusicClock
+import app.velvet.resonance.MusicFollower
 import app.velvet.core.PatternSpec
 import app.velvet.core.SessionLimits
 import app.velvet.core.SessionRecord
@@ -52,7 +57,28 @@ class VelvetCore private constructor(private val app: Context) {
 
     val notifications = SessionNotifications(app)
     private val outbox = SessionOutbox(app)
-    private val runtime = SessionRuntime(scheduler, { UUID.randomUUID().toString() })
+    private val runtime = SessionRuntime(
+        scheduler,
+        { UUID.randomUUID().toString() },
+        music = MusicFollower(),
+    )
+
+    /**
+     * Told on the main thread, first in its queue, whenever Pineapples is
+     * pressed (Echo cancels voice playback here). Registered once per process.
+     */
+    private val emergencyListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    /** Extra diagnostics sections (Echo, audio routing), read on request only. */
+    private val diagnosticsProviders = java.util.concurrent.CopyOnWriteArrayList<() -> Map<String, Any?>>()
+
+    fun addEmergencyListener(listener: () -> Unit) {
+        emergencyListeners += listener
+    }
+
+    fun addDiagnosticsProvider(provider: () -> Map<String, Any?>) {
+        diagnosticsProviders += provider
+    }
     private val hub = DeviceHub(app, scheduler, runtime) { publishState() }
     private val scanner = BleScanner(app, scheduler, ::onScanUpdate)
     private val battery = BatteryMonitor(app, scheduler, ::onPhoneBattery)
@@ -181,9 +207,69 @@ class VelvetCore private constructor(private val app: Context) {
                 "phoneBatteryPercent" to lastPhoneBattery,
                 "lowBatteryCutoffPercent" to SafetyController.LOW_BATTERY_PERCENT,
                 "absoluteMaxSessionMs" to SafetyController.ABSOLUTE_MAX_SESSION_MS,
+                "musicOnPhysicalDevices" to SafetyController.MUSIC_ON_PHYSICAL_DEVICES,
+                "simulated" to device.simulated,
+                "stopInProgress" to hub.stopInProgress(),
+                "runtime" to runtimeDiagnostics(),
             )
-            main.post { callback(map) }
+            val extras = diagnosticsProviders.map { it() }
+            main.post {
+                // Extra sections (Echo, audio routing) read only thread-safe state.
+                callback(map + mapOf("extras" to extras))
+            }
         }
+    }
+
+    /** Core thread. Bounded: every list comes from a fixed-size ring. */
+    private fun runtimeDiagnostics(): Map<String, Any?> {
+        val d = runtime.diagnostics
+        val session = runtime.snapshot()
+        val pattern = runtime.lastPatternState
+        val clock = MusicClock.shared.snapshot
+        val hubShared = AnalysisHub.shared
+        return mapOf(
+            "spec" to session.spec?.let(SessionCodec::specToMap),
+            "source" to runtime.source?.name,
+            "elapsedMs" to session.elapsedMs,
+            "effectiveLimitMs" to session.effectiveLimitMs,
+            "capPercent" to session.capPercent,
+            "channelPercents" to session.channelPercents,
+            "standaloneStop" to session.standaloneStop,
+            "pattern" to pattern?.let {
+                mapOf(
+                    "buildProgress" to it.buildProgress,
+                    "buildLevel" to it.buildLevel,
+                    "cycleIndex" to it.cycleIndex,
+                    "cyclePhase" to it.cyclePhase,
+                    "flowFactor" to it.flowFactor,
+                    "textureFactor" to it.textureFactor,
+                    "surge" to it.surge,
+                    "level" to it.level,
+                )
+            },
+            "music" to mapOf(
+                "status" to runtime.musicStatus,
+                "framesUsed" to runtime.musicFramesUsed,
+                "hitsUsed" to runtime.musicHitsUsed,
+                "playing" to clock.playing,
+                "loaded" to (clock.mediaId != null),
+                "positionMs" to MusicClock.shared.positionUs() / 1000,
+                "analysisFrames" to hubShared.committedFrames,
+                "analysisHeld" to hubShared.size(),
+                "newestAnalysisMs" to hubShared.newestPositionUs / 1000,
+            ),
+            "counts" to CommandKind.values().associate { kind ->
+                kind.name to CommandStage.values().associate { stage -> stage.name to d.count(kind, stage) }
+            },
+            "commands" to d.commands.toList().takeLast(120).map {
+                mapOf("t" to it.atMs, "stage" to it.stage.name, "kind" to it.kind.name, "text" to it.text)
+            },
+            "outputs" to d.outputs.toList().map { mapOf("t" to it.atMs, "req" to it.requested, "out" to it.output) },
+            "stops" to d.stops.toList().map { mapOf("t" to it.atMs, "text" to it.text) },
+            "transitions" to d.transitions.toList().map { mapOf("t" to it.atMs, "text" to it.text) },
+            "errors" to d.errors.toList().map { mapOf("t" to it.atMs, "text" to it.text) },
+            "now" to scheduler.nowElapsedMs(),
+        )
     }
 
     /** Local plain-text report of the latest connection attempt, or null. Read on request only. */
@@ -199,6 +285,27 @@ class VelvetCore private constructor(private val app: Context) {
     /** Highest priority: runs before any other queued core work. Safe from any thread. */
     fun requestStop(reason: StopReason) {
         scheduler.postAtFront { runtime.stop(reason) }
+    }
+
+    /**
+     * Pineapples, from any screen, the notification or the lock screen. One
+     * press always acts: it ends a running session, or with no session it
+     * still tells an identified device to stop; and it cancels voice playback.
+     * Each part is posted ahead of all other queued work on its own thread,
+     * so nothing (smoothing, audio, UI updates) can delay it.
+     */
+    fun emergencyStop() {
+        scheduler.postAtFront { runtime.emergencyStop() }
+        main.postAtFrontOfQueue { emergencyListeners.forEach { it() } }
+    }
+
+    /** Connect the simulated device (developer tool; never transmits anything). */
+    fun connectSimulated(callback: (String?) -> Unit) {
+        scheduler.post {
+            scanner.stop()
+            val error = hub.connectSimulated()
+            main.post { callback(error) }
+        }
     }
 
     fun startSession(request: StartRequest, callback: (StartResult) -> Unit) {
@@ -338,7 +445,29 @@ class VelvetCore private constructor(private val app: Context) {
         }
     }
 
+    /** True while a session runs on the simulated device: nothing physical to supervise. */
+    @Volatile private var simulatedSession = false
+
+    /**
+     * The session's foreground service could not run. On a real device the session
+     * ends: it must never run unsupervised. On the simulated device nothing physical
+     * is driven, so the session continues while Velvet is open, and diagnostics say why.
+     */
+    fun onForegroundUnavailable() {
+        if (simulatedSession) {
+            scheduler.post {
+                runtime.diagnostics.error(
+                    "Foreground service refused by Android (Bluetooth permission not granted): " +
+                        "simulated session continues only while Velvet is open",
+                )
+            }
+        } else {
+            requestStop(StopReason.SERVICE_UNAVAILABLE)
+        }
+    }
+
     fun onServiceDestroyed() {
+        if (simulatedSession) return
         scheduler.postAtFront { runtime.stop(StopReason.SERVICE_UNAVAILABLE) }
     }
 
@@ -393,6 +522,7 @@ class VelvetCore private constructor(private val app: Context) {
             activeLimitMs = snapshot.effectiveLimitMs
             activeStartedElapsed = scheduler.nowElapsedMs() - snapshot.elapsedMs
             sessionActive = true
+            simulatedSession = hub.snapshot().simulated
             battery.start()
             hub.onSessionStarted()
             io.execute { writeMarkerSafely(snapshot) }
@@ -400,13 +530,14 @@ class VelvetCore private constructor(private val app: Context) {
                 try {
                     SessionService.start(app)
                 } catch (e: RuntimeException) {
-                    requestStop(StopReason.SERVICE_UNAVAILABLE)
+                    onForegroundUnavailable()
                 }
             }
         }
 
         override fun onSessionFinished(record: SessionRecord, snapshot: SessionSnapshot) {
             sessionActive = false
+            simulatedSession = false
             battery.stop()
             hub.onSessionEnded()
             io.execute {

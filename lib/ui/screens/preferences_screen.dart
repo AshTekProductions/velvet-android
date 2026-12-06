@@ -59,6 +59,14 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
           ),
           children: <Widget>[
             const Center(child: ProfileChip()),
+            const SizedBox(height: 6),
+            Text(
+              'Pattern changes apply from your next session; a session '
+              'already running keeps its pattern. Motor settings apply as '
+              'soon as you save.',
+              style: style.text.caption,
+              textAlign: TextAlign.center,
+            ),
             const SectionHeader('Intensity Style'),
             ChoiceRow(
               children: <Widget>[
@@ -154,7 +162,8 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
             ),
             const SectionHeader('Starting intensity'),
             Text(
-              '${p.startingIntensityPercent}% of your intensity limit',
+              'Starts at ${p.startingIntensityPercent}% of your intensity limit, then builds towards your limit '
+              '(Slow Build over 5 minutes, Medium over 2½, High within a minute).',
               style: style.text.body,
             ),
             Slider(

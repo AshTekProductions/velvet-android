@@ -69,6 +69,9 @@ interface DeviceAdapterListener {
      * the device state is no longer known.
      */
     fun onOutputFault(code: String)
+
+    /** Progress of one command, for diagnostics only. Nothing may depend on it. */
+    fun onCommand(event: CommandEvent) {}
 }
 
 /**
@@ -90,6 +93,12 @@ interface DeviceAdapter {
 
     /** Link health for developer diagnostics, or null if not available. */
     val linkDiagnostics: LinkDiagnostics? get() = null
+
+    /** True while a stop sequence is still being sent. No session may start meanwhile. */
+    val stopInProgress: Boolean get() = false
+
+    /** True for the simulated device, which never transmits anything. */
+    val simulated: Boolean get() = false
 
     fun connect()
 

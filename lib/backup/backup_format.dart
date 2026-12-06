@@ -10,6 +10,7 @@ import '../learning/preference_learner.dart';
 import '../profiles/profile.dart';
 import '../safety/safety_limits.dart';
 import '../storage/session_repository.dart';
+import 'backup_echo.dart';
 
 /// Which parts of Velvet's data a backup contains.
 @immutable
@@ -20,6 +21,7 @@ class BackupSelection {
     required this.sessionHistory,
     required this.learning,
     required this.profileIds,
+    this.echo = false,
   });
 
   final bool settings;
@@ -29,6 +31,9 @@ class BackupSelection {
 
   /// Profiles (with their preferences, boundaries and view options) to include.
   final Set<int> profileIds;
+
+  /// Echo consent, settings and recordings of the selected profiles.
+  final bool echo;
 
   bool get isEmpty =>
       !settings &&
@@ -40,8 +45,15 @@ class BackupSelection {
 
 @immutable
 class BackupProfile {
-  const BackupProfile({required this.profile, required this.learning});
+  const BackupProfile({
+    required this.profile,
+    required this.learning,
+    this.echo,
+  });
   final Profile profile;
+
+  /// Null unless Echo data was selected (or the backup has none).
+  final BackupEcho? echo;
 
   /// Empty unless learning data was selected.
   final List<FeedbackEvent> learning;
@@ -113,6 +125,7 @@ abstract final class BackupFormat {
                 ...p.profile.toJson(),
                 if (includeLearning)
                   'learning': p.learning.map(_eventToJson).toList(),
+                if (p.echo != null) 'echo': p.echo!.toJson(),
               },
             )
             .toList(),
@@ -183,7 +196,15 @@ abstract final class BackupFormat {
               ),
             );
           }
-          profiles.add(BackupProfile(profile: profile, learning: events));
+          profiles.add(
+            BackupProfile(
+              profile: profile,
+              learning: events,
+              echo: m['echo'] == null
+                  ? null
+                  : BackupEcho.fromJson(m.readMap('echo')),
+            ),
+          );
         }
       }
 

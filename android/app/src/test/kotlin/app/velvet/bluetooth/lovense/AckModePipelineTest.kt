@@ -153,7 +153,7 @@ class AckModePipelineTest {
         assertTrue(faults.isEmpty())
     }
 
-    @Test fun `stopping a write-only device writes each motor's stop twice and reports it as sent, not acknowledged`() {
+    @Test fun `stopping a write-only device tells every motor to stop, then again, and reports it as sent, not acknowledged`() {
         learnWriteOnly()
         p.setOutput(1, listOf(7, 7))
         scheduler.advanceBy(500)
@@ -162,7 +162,7 @@ class AckModePipelineTest {
         p.stop { result = it }
         scheduler.advanceBy(500)
         assertEquals(StopConfirmation.COMMAND_SENT, result)
-        assertEquals(listOf("Vibrate1:0;", "Vibrate1:0;", "Vibrate2:0;", "Vibrate2:0;"), texts().drop(before).filter { it.startsWith("Vibrate") })
+        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;", "Vibrate1:0;", "Vibrate2:0;"), texts().drop(before).filter { it.startsWith("Vibrate") })
         // No check-ins once the session has ended.
         val after = texts().size
         scheduler.advanceBy(5_000)

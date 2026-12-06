@@ -12,7 +12,11 @@ import 'pairing_screen.dart';
 
 /// The single path for starting a session from the UI. Always an explicit
 /// user action; the native core re-checks every safety rule.
-Future<void> beginSession(BuildContext context, {PatternSpec? replay}) async {
+Future<void> beginSession(
+  BuildContext context, {
+  PatternSpec? replay,
+  bool followMusic = false,
+}) async {
   final AppServices services = AppScope.read(context);
   final SessionController sessions = services.sessions;
 
@@ -53,7 +57,10 @@ Future<void> beginSession(BuildContext context, {PatternSpec? replay}) async {
     );
     if (!proceed || !context.mounted) return;
   }
-  final StartOutcome outcome = await sessions.start(replay: replay);
+  final StartOutcome outcome = await sessions.start(
+    replay: replay,
+    followMusic: followMusic,
+  );
   if (!context.mounted) return;
   if (outcome is StartRefused) {
     showVelvetMessage(context, refusalText(outcome.reason));
@@ -74,4 +81,5 @@ String refusalText(StartRefusal reason) => switch (reason) {
     'Your safety limits need attention in Settings.',
   StartRefusal.updateInProgress => 'A software update is in progress. Finish or cancel it in Settings › Software updates first.',
   StartRefusal.noOutputEnabled => 'Every motor of this device is switched off in Preferences › Motors. Switch at least one on to start.',
+  StartRefusal.musicNeedsSimulatedDevice => 'Follow music is only available with the simulated device in this build. It has not been validated on a physical device.',
 };

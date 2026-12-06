@@ -34,6 +34,21 @@ object SafetyController {
     private fun validShares(shares: List<Double>?): Boolean =
         shares == null || (shares.size <= MAX_ACTUATOR_CHANNELS && shares.all { !it.isNaN() && it in 0.0..1.0 })
 
+    /**
+     * Whether music-driven output may reach a physical device. False until
+     * the person has validated it on hardware and asked for it: "Follow
+     * music" then runs on the simulated device only.
+     */
+    const val MUSIC_ON_PHYSICAL_DEVICES: Boolean = false
+
+    /** Refusal for a music-driven session on [simulatedDevice], or null if allowed. */
+    fun checkSource(source: PatternSource, simulatedDevice: Boolean): StartRefusal? =
+        if (source == PatternSource.MUSIC && !simulatedDevice && !MUSIC_ON_PHYSICAL_DEVICES) {
+            StartRefusal.MUSIC_NEEDS_SIMULATED_DEVICE
+        } else {
+            null
+        }
+
     fun isPhoneBatteryTooLow(percent: Int): Boolean = percent <= LOW_BATTERY_PERCENT
 
     /** Decide whether a new session may start. Order matters: the most important refusal wins. */

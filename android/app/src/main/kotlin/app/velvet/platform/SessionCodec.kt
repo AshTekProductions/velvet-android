@@ -3,6 +3,7 @@ package app.velvet.platform
 import app.velvet.bluetooth.DeviceSnapshot
 import app.velvet.core.IntensityStyle
 import app.velvet.core.PatternFlow
+import app.velvet.core.PatternSource
 import app.velvet.core.PatternSpec
 import app.velvet.core.SessionLimits
 import app.velvet.core.SessionMode
@@ -22,6 +23,7 @@ object SessionCodec {
         "mode" to spec.mode.name,
         "targetLevel" to spec.targetLevel,
         "variationSeed" to spec.variationSeed,
+        "source" to spec.source.name,
     )
 
     fun specFromMap(map: Map<*, *>): PatternSpec = PatternSpec(
@@ -31,6 +33,7 @@ object SessionCodec {
         mode = SessionMode.valueOf(map["mode"] as String),
         targetLevel = (map["targetLevel"] as Number).toDouble(),
         variationSeed = (map["variationSeed"] as Number).toInt(),
+        source = (map["source"] as String?)?.let(PatternSource::valueOf) ?: PatternSource.PATTERN,
     )
 
     fun limitsFromMap(map: Map<*, *>): SessionLimits = SessionLimits(
@@ -59,6 +62,7 @@ object SessionCodec {
         "stopConfirmation" to s.stopConfirmation?.name,
         "breakReminderCount" to s.breakReminderCount,
         "channelPercents" to s.channelPercents,
+        "standaloneStop" to s.standaloneStop,
     )
 
     fun deviceToMap(d: DeviceSnapshot): Map<String, Any?> = mapOf(
@@ -69,6 +73,7 @@ object SessionCodec {
         "modelName" to d.modelName,
         "batteryPercent" to d.batteryPercent,
         "error" to d.error,
+        "simulated" to d.simulated,
         "capabilities" to d.capabilities?.let {
             mapOf(
                 "maxIntensityStep" to it.maxIntensityStep,

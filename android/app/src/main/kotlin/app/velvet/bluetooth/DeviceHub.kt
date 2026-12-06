@@ -12,6 +12,7 @@ import app.velvet.BuildConfig
 import app.velvet.bluetooth.lovense.LovenseGattAdapter
 import app.velvet.core.LinkDiagnostics
 import app.velvet.core.Cancellable
+import app.velvet.core.CommandEvent
 import app.velvet.core.DeviceAdapter
 import app.velvet.core.DeviceAdapterListener
 import app.velvet.core.DeviceCapabilities
@@ -29,6 +30,8 @@ data class DeviceSnapshot(
     val batteryPercent: Int?,
     val capabilities: DeviceCapabilities?,
     val error: String?,
+    /** The developer simulation: nothing is ever transmitted. */
+    val simulated: Boolean = false,
 )
 
 /**
@@ -63,10 +66,13 @@ class DeviceHub(
             batteryPercent = battery,
             capabilities = a?.capabilities,
             error = error,
+            simulated = a?.simulated == true,
         )
     }
 
     val isConnected: Boolean get() = adapter?.linkState == DeviceLinkState.READY
+
+    fun stopInProgress(): Boolean = adapter?.stopInProgress == true
 
     /** Link health counters of the connected adapter, for developer diagnostics. */
     fun linkDiagnostics(): LinkDiagnostics? = adapter?.linkDiagnostics
@@ -107,6 +113,25 @@ class DeviceHub(
         error = null
         runtime.attachAdapter(next)
         registerBluetoothReceiver()
+        next.connect()
+        onChanged()
+        return null
+    }
+
+    /**
+     * Connect the developer simulation instead of a real device. Never uses
+     * Bluetooth. Refused during a session, like any connection change.
+     */
+    fun connectSimulated(): String? {
+        if (runtime.isBusy) return "SESSION_ACTIVE"
+        if (adapter?.simulated == true && adapter?.linkState != DeviceLinkState.DISCONNECTED) return null
+        releaseAdapter()
+        val next = SimulatedDeviceAdapter(scheduler)
+        next.listener = adapterListener(next)
+        adapter = next
+        battery = null
+        error = null
+        runtime.attachAdapter(next)
         next.connect()
         onChanged()
         return null
@@ -180,11 +205,18 @@ class DeviceHub(
         override fun onAdapterError(code: String) {
             if (adapter !== owner) return
             error = code
+            runtime.diagnostics.error("Device error: $code")
             onChanged()
+        }
+
+        override fun onCommand(event: CommandEvent) {
+            if (adapter !== owner) return
+            runtime.diagnostics.onCommand(event)
         }
 
         override fun onOutputFault(code: String) {
             if (adapter !== owner) return
+            runtime.diagnostics.error("Output fault: $code")
             // The adapter has already reported the code; end the session now.
             runtime.onOutputFault()
             onChanged()
