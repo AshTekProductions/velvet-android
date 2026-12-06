@@ -112,6 +112,7 @@ class ResonanceService : MediaSessionService() {
         player = null
         artwork.shutdown()
         hub.discardExcept(null)
+        MusicClock.shared.publish(null, 0, playing = false, speed = 1f)
         super.onDestroy()
     }
 
@@ -186,6 +187,16 @@ class ResonanceService : MediaSessionService() {
     }
 
     private inner class PlayerEvents : Player.Listener {
+        /** After every batch of changes: tell off-main-thread consumers where playback is. */
+        override fun onEvents(player: Player, events: Player.Events) {
+            MusicClock.shared.publish(
+                player.currentMediaItem?.mediaId,
+                player.currentPosition,
+                player.isPlaying,
+                player.playbackParameters.speed,
+            )
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             main.removeCallbacks(periodicSave)
             if (isPlaying) {

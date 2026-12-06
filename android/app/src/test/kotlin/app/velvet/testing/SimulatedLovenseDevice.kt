@@ -53,6 +53,13 @@ class SimulatedLovenseDevice(
     /** Motor indexes whose writes the radio refuses to start. */
     val refusedMotors = mutableSetOf<Int>()
 
+    /**
+     * Writes the radio delivers but the device then loses without acting on
+     * them (and without answering), counted down per write. Models a
+     * command dropped inside the device.
+     */
+    var lostWrites = 0
+
     var linkUp = true
         private set
 
@@ -87,10 +94,13 @@ class SimulatedLovenseDevice(
             outputFaults += code
             listener?.onOutputFault(code)
         },
+        onCommand = { listener?.onCommand(it) },
     ).also {
         it.outputScheme = model.scheme
         it.expectedDeviceType = model.identifier
     }
+
+    override val stopInProgress: Boolean get() = pipeline.stopInProgress
 
     override fun connect() = Unit
 
@@ -148,9 +158,11 @@ class SimulatedLovenseDevice(
         val silent = targets.any { it in silentMotors }
         scheduler.postDelayed(writeLatencyMs) {
             if (!linkUp) return@postDelayed
-            apply(text)
+            val lost = lostWrites > 0 && text != "DeviceType;" && text != "Battery;"
+            if (lost) lostWrites--
+            if (!lost) apply(text)
             pipeline.onWriteComplete(true)
-            val reply = reply(text)
+            val reply = if (lost) null else reply(text)
             if (!silent && reply != null) {
                 scheduler.postDelayed(ackLatencyMs) {
                     if (linkUp) pipeline.onNotification(reply.toByteArray(Charsets.US_ASCII))

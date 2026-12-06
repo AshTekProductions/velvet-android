@@ -187,7 +187,7 @@ class PlatformBridge(private val activity: MainActivity) {
                     result.success(null)
                 }
                 "emergencyStop" -> {
-                    core.requestStop(StopReason.EMERGENCY_STOP)
+                    core.emergencyStop()
                     result.success(null)
                 }
                 "stopForReason" -> {
@@ -206,6 +206,7 @@ class PlatformBridge(private val activity: MainActivity) {
                     result.success(null)
                 }
                 "connect" -> core.connect(call.argument<String>("address")!!, call.argument<String>("name")) { result.success(it) }
+                "connectSimulated" -> core.connectSimulated { result.success(it) }
                 "disconnect" -> core.disconnect { result.success(it) }
                 "drainOutbox" -> core.drainOutbox { drained ->
                     result.success(

@@ -63,6 +63,27 @@ enum class PatternFlow { RISING, FALLING, WAVE }
 enum class SessionMode { ADAPTIVE, SADISTIC }
 
 /**
+ * Where a session's requested levels come from. [MUSIC] follows Resonance's
+ * analysis of the music being heard; it is governed by the same caps, limits
+ * and stops as a pattern, and is allowed only on the simulated device until
+ * physically validated (see [SafetyController.MUSIC_ON_PHYSICAL_DEVICES]).
+ */
+enum class PatternSource { PATTERN, MUSIC }
+
+/** Requested levels from the music being heard. Implemented by Resonance. */
+interface MusicLevelSource {
+    /** One level per channel, 0..1 as a share of each channel's limit. */
+    fun levels(channels: Int, atMs: Long): DoubleArray
+
+    /** Forget envelopes and stop reading analysis. */
+    fun release()
+
+    val status: String
+    val framesUsed: Long
+    val hitsUsed: Long
+}
+
+/**
  * Parameters for the pattern generator. Produced by the Dart preference layer,
  * validated here, and always clamped by [SafetyController] before output.
  */
@@ -75,6 +96,7 @@ data class PatternSpec(
     val targetLevel: Double,
     /** Seed for deterministic variation ("Surprise Me" picks a new one). */
     val variationSeed: Int,
+    val source: PatternSource = PatternSource.PATTERN,
 ) {
     init {
         require(targetLevel in 0.0..1.0) { "targetLevel out of range" }
@@ -127,6 +149,9 @@ enum class StartRefusal {
 
     /** Per-channel settings switch off every motor of the connected device. */
     NO_OUTPUT_ENABLED,
+
+    /** "Follow music" is not yet validated on physical devices; simulated device only. */
+    MUSIC_NEEDS_SIMULATED_DEVICE,
 }
 
 /** Immutable view of the session, published to the UI and the notification. */
@@ -145,6 +170,12 @@ data class SessionSnapshot(
     val breakReminderCount: Int,
     /** Current output per channel, 0..100, in channel order. Empty when idle. */
     val channelPercents: List<Int> = emptyList(),
+    /**
+     * Pineapples pressed outside a running session (idle, or after a session
+     * ended): Velvet still tells the device to stop. Null if never, otherwise
+     * PENDING or the [StopConfirmation] name.
+     */
+    val standaloneStop: String? = null,
 ) {
     companion object {
         val IDLE = SessionSnapshot(

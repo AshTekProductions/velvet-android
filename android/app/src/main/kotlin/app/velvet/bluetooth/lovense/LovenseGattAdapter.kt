@@ -97,6 +97,9 @@ class LovenseGattAdapter(
     override val linkDiagnostics: LinkDiagnostics?
         get() = pipeline?.diagnostics(firmware)
 
+    override val stopInProgress: Boolean
+        get() = pipeline?.stopInProgress == true
+
     override fun connect() {
         if (linkState != DeviceLinkState.DISCONNECTED) return
         log.event("Connect requested (advertised name: ${descriptor.advertisedName ?: "none"})")
@@ -318,6 +321,7 @@ class LovenseGattAdapter(
                 log.noteAndEvent("Acknowledgements", ackModeText(mode))
                 capabilities = capabilities?.copy(acknowledgesCommands = mode == AckMode.REPLY)
             },
+            onCommand = { listener?.onCommand(it) },
         )
         pipeline = p
         identify(p, attempt = 1)

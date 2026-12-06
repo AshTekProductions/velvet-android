@@ -18,9 +18,9 @@ enum class TransitionStyle(
 ) {
     /** Every change is applied at once (the behaviour before 1.3). */
     INSTANT(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 0.0),
-    GENTLE(1.0, 1.5, 250.0),
-    SMOOTH(0.5, 0.8, 600.0),
-    FLOWING(0.25, 0.4, 1_200.0),
+    GENTLE(3.0, 4.0, 100.0),
+    SMOOTH(1.5, 2.0, 220.0),
+    FLOWING(0.6, 0.8, 600.0),
     ;
 
     companion object {

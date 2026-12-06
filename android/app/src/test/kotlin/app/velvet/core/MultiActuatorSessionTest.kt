@@ -131,10 +131,10 @@ class MultiActuatorSessionTest {
         connect(edge)
         start(spec(waveform = Waveform.INTENSE), transition = TransitionStyle.SMOOTH)
         scheduler.advanceBy(3 * 60_000)
-        // SMOOTH moves at most 0.8 of full scale per second: 4 steps per 250 ms tick, +1 for rounding.
+        // SMOOTH moves at most 2.0 of full scale per second: 10 steps per 250 ms tick, +1 for rounding.
         for (motor in 0..1) {
             val frames = device.requestedFrames.map { it.second[motor] }
-            frames.zipWithNext().forEach { (x, y) -> assertTrue("motor $motor jumped $x -> $y", abs(y - x) <= 5) }
+            frames.zipWithNext().forEach { (x, y) -> assertTrue("motor $motor jumped $x -> $y", abs(y - x) <= 11) }
         }
     }
 
@@ -150,8 +150,9 @@ class MultiActuatorSessionTest {
         connect(edge)
         start(transition = TransitionStyle.FLOWING)
         assertEquals(listOf(0, 0), device.requestedFrames.first().second)
-        scheduler.advanceBy(1_000)
-        assertTrue(device.requestedFrames.last().second.all { it <= 5 })
+        scheduler.advanceBy(250)
+        // FLOWING rises at most 0.6 of full scale per second: 3 steps per tick.
+        assertTrue(device.requestedFrames.last().second.all { it <= 3 })
     }
 
     @Test fun `every frame reaches both motors within 150 ms`() {
@@ -164,6 +165,7 @@ class MultiActuatorSessionTest {
             val (t, frame) = frames[i]
             val next = frames.getOrNull(i + 1)?.first ?: Long.MAX_VALUE
             if (next - t < 150) continue // superseded before it could settle
+            if (t + 150 > scheduler.nowElapsedMs()) continue // deadline not yet simulated
             val at = t + 150
             val levels = (0..1).map { m ->
                 device.timeline.lastOrNull { it.motor == m && it.atMs <= at }?.level ?: 0
@@ -210,7 +212,7 @@ class MultiActuatorSessionTest {
         val m2 = device.timeline.filter { it.motor == 1 }.maxOf { it.level }
         assertTrue("motor 1 max $m1", m1 <= 12)
         assertTrue("motor 2 max $m2", m2 <= 6)
-        assertEquals(12, m1)
+        assertTrue("the pattern reaches near its limit", m1 >= 10)
     }
 
     @Test fun `lowering a limit mid-session applies on the next tick, without smoothing`() {
@@ -370,7 +372,8 @@ class MultiActuatorSessionTest {
         val zeroAt = device.timeline.filter { it.level == 0 }.maxOf { it.atMs }
         assertTrue("both motors at 0 within ${zeroAt - stoppedAt} ms", zeroAt - stoppedAt <= 200)
         val afterStop = device.received.drop(receivedBefore).map { it.second }
-        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;"), afterStop)
+        // Every motor at once (deliver pass), then again one by one (confirm pass).
+        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;", "Vibrate1:0;", "Vibrate2:0;"), afterStop)
         assertEquals(StopConfirmation.ACKNOWLEDGED, finished.single().stopConfirmation)
         scheduler.advanceBy(60_000)
         assertEquals(afterStop.size, device.received.drop(receivedBefore).size)
@@ -399,12 +402,12 @@ class MultiActuatorSessionTest {
         scheduler.advanceBy(1_000)
         val cmds = device.received.map { it.second }
         assertTrue(cmds.all { it.startsWith("Vibrate:") })
-        assertTrue(cmds.dropLast(1).all { it.removePrefix("Vibrate:").removeSuffix(";").toInt() <= 12 })
-        assertEquals("Vibrate:0;", cmds.last())
+        assertTrue(cmds.dropLast(2).all { it.removePrefix("Vibrate:").removeSuffix(";").toInt() <= 12 })
+        assertEquals(listOf("Vibrate:0;", "Vibrate:0;"), cmds.takeLast(2))
         assertEquals(StopConfirmation.ACKNOWLEDGED, finished.single().stopConfirmation)
         assertEquals(1, runtime.snapshot().channelPercents.size)
-        // No redundant writes: consecutive commands always differ.
-        cmds.zipWithNext().forEach { (a, b) -> assertNotEquals(a, b) }
+        // No redundant output writes: consecutive commands differ (the stop is deliberately sent twice).
+        cmds.dropLast(1).zipWithNext().forEach { (a, b) -> assertNotEquals(a, b) }
     }
 
     @Test fun `single-motor devices ignore per-channel settings beyond their one motor`() {

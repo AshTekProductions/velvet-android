@@ -30,6 +30,15 @@ class FramePipelineTest {
         pipeline.onNotification("OK;".toByteArray())
     }
 
+    /** Answers every write with "OK;" until the stop resolves (both passes). */
+    private fun driveStop(result: () -> StopConfirmation?) {
+        repeat(12) {
+            if (result() != null) return
+            ok()
+            scheduler.advanceBy(LovenseCommandPipeline.STOP_RETRY_BACKOFF_MS)
+        }
+    }
+
     private fun dual() {
         pipeline.outputScheme = OutputScheme.DUAL
         pipeline.beginSession(1)
@@ -136,9 +145,7 @@ class FramePipelineTest {
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
         assertEquals("Vibrate1:0;", written.last())
-        ok(); ok() // first OK is treated as possibly late, so motor 1 is retried
-        ok()
-        ok()
+        driveStop { result }
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
         assertTrue(written.containsAll(listOf("Vibrate1:0;", "Vibrate2:0;")))
     }
@@ -176,8 +183,10 @@ class FramePipelineTest {
         pipeline.setOutput(1, listOf(5, 5))
         pipeline.onWriteComplete(true)
         scheduler.advanceBy(LovenseCommandPipeline.LEVEL_REPLY_TIMEOUT_MS)
-        pipeline.stop {}
-        ok(); ok(); ok(); ok()
+        var stopped: StopConfirmation? = null
+        pipeline.stop { stopped = it }
+        driveStop { stopped }
+        assertEquals(StopConfirmation.ACKNOWLEDGED, stopped)
         pipeline.beginSession(2)
         written.clear()
         pipeline.setOutput(2, listOf(4, 4))

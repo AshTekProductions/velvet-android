@@ -55,14 +55,29 @@ class MultiMotorPipelineTest {
         assertEquals(9, pipeline.lastSentLevel)
     }
 
-    @Test fun `stop is acknowledged only when every motor acknowledges`() {
+    @Test fun `every motor is told to stop before any reply is awaited`() {
         dual()
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
         assertEquals(listOf("Vibrate1:0;"), written)
+        pipeline.onWriteComplete(true) // written; no reply yet
+        assertEquals("motor 2 never waits for motor 1's reply", listOf("Vibrate1:0;", "Vibrate2:0;"), written)
+        assertNull(result)
+    }
+
+    @Test fun `stop is acknowledged only when every motor acknowledges in the confirm pass`() {
+        dual()
+        var result: StopConfirmation? = null
+        pipeline.stop { result = it }
+        pipeline.onWriteComplete(true)
+        pipeline.onWriteComplete(true)
+        pipeline.onNotification("OK;".toByteArray())
+        assertEquals("deliver answers are counted, the pass waits for both", 2, written.size)
+        pipeline.onNotification("OK;".toByteArray())
+        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;", "Vibrate1:0;"), written)
         ok()
         assertNull("one motor is not enough", result)
-        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;"), written)
+        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;", "Vibrate1:0;", "Vibrate2:0;"), written)
         ok()
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
     }
@@ -71,21 +86,25 @@ class MultiMotorPipelineTest {
         dual()
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
-        ok()
+        pipeline.onWriteComplete(true)
+        pipeline.onWriteComplete(true)
+        pipeline.onNotification("OK;".toByteArray())
+        pipeline.onNotification("OK;".toByteArray()) // both deliver answers: confirm starts
+        ok() // confirm: Vibrate1:0 acknowledged
         pipeline.onWriteComplete(true) // Vibrate2:0 written, no reply
-        scheduler.advanceBy(LovenseCommandPipeline.STOP_REPLY_TIMEOUT_MS)
+        scheduler.advanceBy(LovenseCommandPipeline.STOP_REPLY_TIMEOUT_MS + LovenseCommandPipeline.STOP_RETRY_BACKOFF_MS)
         pipeline.onWriteComplete(true) // retry written, still no reply
         scheduler.advanceBy(LovenseCommandPipeline.STOP_REPLY_TIMEOUT_MS)
         assertEquals(StopConfirmation.COMMAND_SENT, result)
-        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;", "Vibrate2:0;"), written)
+        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;", "Vibrate1:0;", "Vibrate2:0;", "Vibrate2:0;"), written)
     }
 
     @Test fun `second motor stop never written - unconfirmed`() {
         dual()
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
-        ok()
-        acceptWrites = false // radio refuses the next writes
+        pipeline.onWriteComplete(true)
+        acceptWrites = false // radio refuses every later write
         scheduler.advanceBy(10_000)
         assertEquals(StopConfirmation.UNCONFIRMED, result)
     }
@@ -94,7 +113,7 @@ class MultiMotorPipelineTest {
         dual()
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
-        ok()
+        pipeline.onWriteComplete(true)
         pipeline.close()
         assertEquals(StopConfirmation.UNCONFIRMED, result)
     }
@@ -106,15 +125,18 @@ class MultiMotorPipelineTest {
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
         pipeline.onWriteComplete(true) // Vibrate1:0 written
-        pipeline.onNotification("OK;".toByteArray()) // owed reply to Vibrate1:15 (not a stop ack)
+        pipeline.onWriteComplete(true) // Vibrate2:0 written
+        pipeline.onNotification("OK;".toByteArray()) // owed reply to Vibrate1:15 (not a stop answer)
+        pipeline.onNotification("OK;".toByteArray())
+        pipeline.onNotification("OK;".toByteArray()) // both deliver answers
         assertNull(result)
-        pipeline.onNotification("OK;".toByteArray()) // Vibrate1:0 acknowledged
-        ok() // Vibrate2:0 acknowledged
+        ok()
+        ok()
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
         assertTrue("Vibrate2:15; must never be sent", "Vibrate2:15;" !in written)
-        assertEquals(listOf("Vibrate1:15;", "Vibrate1:0;", "Vibrate2:0;"), written)
+        assertEquals(listOf("Vibrate1:15;", "Vibrate1:0;", "Vibrate2:0;", "Vibrate1:0;", "Vibrate2:0;"), written)
         pipeline.setLevel(1, 3)
-        assertEquals("token revoked by stop", 3, written.size)
+        assertEquals("token revoked by stop", 5, written.size)
     }
 
     @Test fun `late OK from abandoned level is not taken as a motor's stop acknowledgement`() {
@@ -146,7 +168,8 @@ class MultiMotorPipelineTest {
         var result: StopConfirmation? = null
         pipeline.stop { result = it }
         ok()
-        assertEquals(listOf("Mply:12:12:0;", "Mply:0:0:0;"), written)
+        ok() // the confirm pass
+        assertEquals(listOf("Mply:12:12:0;", "Mply:0:0:0;", "Mply:0:0:0;"), written)
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
     }
 }

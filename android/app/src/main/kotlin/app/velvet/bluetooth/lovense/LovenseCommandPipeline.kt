@@ -1,6 +1,9 @@
 package app.velvet.bluetooth.lovense
 
 import app.velvet.core.Cancellable
+import app.velvet.core.CommandEvent
+import app.velvet.core.CommandKind
+import app.velvet.core.CommandStage
 import app.velvet.core.LinkDiagnostics
 import app.velvet.core.Scheduler
 import app.velvet.core.StopConfirmation
@@ -72,7 +75,26 @@ class LovenseCommandPipeline(
     private val trace: (String) -> Unit = {},
     /** Told once if this connection switches to [AckMode.WRITE_ONLY]. */
     private val onAckModeChanged: (AckMode) -> Unit = {},
+    /** Every command's progress (sent, written, acknowledged...), for the diagnostics centre. */
+    private val onCommand: (CommandEvent) -> Unit = {},
 ) {
+    /** True while a stop sequence is running; new sessions must wait for it. */
+    val stopInProgress: Boolean get() = stopRequested
+
+    private fun observe(stage: CommandStage, command: InFlight) {
+        val kind = when (command.kind) {
+            Kind.LEVEL -> CommandKind.OUTPUT
+            Kind.STOP -> CommandKind.STOP
+            Kind.QUERY -> CommandKind.QUERY
+        }
+        val text = command.write?.text ?: when (command.query) {
+            LovenseQuery.DEVICE_TYPE -> "DeviceType;"
+            LovenseQuery.BATTERY -> "Battery;"
+            null -> ""
+        }
+        onCommand(CommandEvent(scheduler.nowElapsedMs(), stage, kind, text))
+    }
+
     private enum class Kind { LEVEL, QUERY, STOP }
 
     private class InFlight(
@@ -90,6 +112,8 @@ class LovenseCommandPipeline(
          * so the next write still waits for the radio.
          */
         var earlyReply: String? = null,
+        /** For stop parts: which pass of the stop sequence this write belongs to. */
+        val stopPhase: StopPhase? = null,
     )
 
     private class PendingQuery(val query: LovenseQuery, val callback: (String?) -> Unit)
@@ -142,6 +166,27 @@ class LovenseCommandPipeline(
     private var stopPartAttempts = 0
     private var stopWritten = BooleanArray(0)
     private var stopAcked = BooleanArray(0)
+    private var stopPhase = StopPhase.DELIVER
+
+    /** Stop parts written in the deliver pass; their "OK"s cannot be told apart. */
+    private var deliveredStops = 0
+
+    /** "OK" lines received during the deliver pass and the settle pause. */
+    private var settleOks = 0
+    private var stopTimer: Cancellable? = null
+
+    /** Started stop sequences on this connection, for diagnostics. */
+    var stopSequences: Int = 0
+        private set
+
+    /**
+     * A stop sequence has two passes. DELIVER writes every motor's stop back
+     * to back, waiting only for the radio, so no motor waits for another
+     * motor's reply. SETTLE gives the device a moment to answer them. CONFIRM
+     * writes every stop again, one at a time, and only there is an "OK" taken
+     * as a particular motor's acknowledgement (replies are unlabelled).
+     */
+    private enum class StopPhase { DELIVER, SETTLE, CONFIRM }
     private val rxBuffer = StringBuilder()
     private var rxFlush: Cancellable? = null
     private var discardingLine = false
@@ -173,7 +218,7 @@ class LovenseCommandPipeline(
         writeFailures = writeFailures,
         supersededFrames = supersededFrames,
         queueDepth = queries.size + (if (wanted != null) 1 else 0) + (if (inFlight != null) 1 else 0) +
-            (if (stopRequested) stopWrites.size - stopPart else 0),
+            (if (stopRequested) (stopWrites.size - stopPart).coerceAtLeast(0) else 0),
         outputFaulted = faulted,
         acknowledgementMode = when (ackMode) {
             AckMode.REPLY -> LinkDiagnostics.ACK_REPLY
@@ -251,13 +296,21 @@ class LovenseCommandPipeline(
             return
         }
         stopCallbacks += onComplete
+        // Already stopping: this request joins the sequence in progress.
         if (stopRequested) return
         stopRequested = true
+        stopSequences++
         stopWrites = LovenseProtocol.stopWrites(scheme)
         stopPart = 0
         stopPartAttempts = 0
         stopWritten = BooleanArray(stopWrites.size)
         stopAcked = BooleanArray(stopWrites.size)
+        stopPhase = StopPhase.DELIVER
+        deliveredStops = 0
+        settleOks = 0
+        stopTimer?.cancel()
+        stopTimer = null
+        trace("Stop sequence $stopSequences: every motor told to stop, then confirmed one by one")
         failQueries()
         val current = inFlight
         if (current != null && current.kind != Kind.STOP && current.writeDone) {
@@ -279,6 +332,7 @@ class LovenseCommandPipeline(
                 "${current.label()}: write not confirmed by Android" +
                     (if (current.earlyReply != null) " (a reply had already arrived; not used)" else ""),
             )
+            observe(CommandStage.FAILED, current)
             when (current.kind) {
                 Kind.STOP -> retryOrAdvanceStop()
                 Kind.QUERY -> completeActiveQuery(null)
@@ -287,7 +341,18 @@ class LovenseCommandPipeline(
             pump()
             return
         }
-        if (current.kind == Kind.STOP) stopWritten[current.part] = true
+        observe(CommandStage.WRITTEN, current)
+        if (current.kind == Kind.STOP) {
+            stopWritten[current.part] = true
+            if (current.stopPhase == StopPhase.DELIVER) {
+                // Deliver pass: on to the next motor at once; replies are counted, not attributed.
+                inFlight = null
+                deliveredStops++
+                if (current.earlyReply != null) settleOks++
+                advanceStop()
+                return
+            }
+        }
         val early = current.earlyReply
         if (early != null) {
             accept(current, early)
@@ -349,6 +414,8 @@ class LovenseCommandPipeline(
         cancelHeartbeat()
         rxFlush?.cancel()
         rxFlush = null
+        stopTimer?.cancel()
+        stopTimer = null
         acceptedToken = NO_TOKEN
         wanted = null
         inFlight?.timeout?.cancel()
@@ -371,6 +438,23 @@ class LovenseCommandPipeline(
             cancelHeartbeat()
             onAckModeChanged(AckMode.REPLY)
             fault(FAULT_UNACKNOWLEDGED, channels = null)
+            return
+        }
+        if (stopRequested && stopPhase != StopPhase.CONFIRM && LovenseProtocol.isOk(line)) {
+            // An answer to the deliver pass, or one still owed by a command
+            // abandoned for the stop. Neither is taken as a particular motor's
+            // acknowledgement. Owed answers are paid off first, so they can't
+            // later be mistaken for a confirm-pass acknowledgement.
+            if (unansweredOk > 0) {
+                unansweredOk--
+                return
+            }
+            settleOks++
+            if (stopPhase == StopPhase.SETTLE && settleOks >= deliveredStops) {
+                stopTimer?.cancel()
+                stopTimer = null
+                beginConfirm()
+            }
             return
         }
         if (LovenseProtocol.isOk(line) && unansweredOk > 0 && current?.kind != Kind.LEVEL) {
@@ -403,6 +487,7 @@ class LovenseCommandPipeline(
         current.timeout?.cancel()
         inFlight = null
         noteAck(current)
+        observe(CommandStage.ACKNOWLEDGED, current)
         if (current.kind != Kind.QUERY) motorAcks++
         when (current.kind) {
             Kind.STOP -> {
@@ -438,6 +523,7 @@ class LovenseCommandPipeline(
         if (inFlight !== current) return
         inFlight = null
         trace("${current.label()}: no reply within ${replyTimeoutFor(current.kind)} ms")
+        observe(if (current.writeDone) CommandStage.NO_REPLY else CommandStage.FAILED, current)
         if (current.writeDone && current.kind != Kind.QUERY) ackFailures++
         when (current.kind) {
             Kind.STOP -> {
@@ -459,8 +545,9 @@ class LovenseCommandPipeline(
 
     /**
      * A write the device is not expected to answer ([AckMode.WRITE_ONLY]) was
-     * confirmed by Android: it counts as sent, never as acknowledged. Each
-     * stop part is written twice, as a missing "OK;" can't prompt a retry.
+     * confirmed by Android: it counts as sent, never as acknowledged. Every
+     * stop part is still written twice (deliver and confirm passes), spaced
+     * apart, as a missing "OK;" can't prompt a retry.
      */
     private fun completeWithoutReply(current: InFlight) {
         current.timeout?.cancel()
@@ -469,7 +556,10 @@ class LovenseCommandPipeline(
         val w = current.write!!
         w.channels.forEachIndexed { i, ch -> confirmed[ch] = w.values[i] }
         if (current.kind == Kind.STOP) {
-            retryOrAdvanceStop()
+            stopTimer = scheduler.postDelayed(STOP_REPEAT_SPACING_MS) {
+                stopTimer = null
+                advanceStop()
+            }
         } else {
             pump()
         }
@@ -605,8 +695,11 @@ class LovenseCommandPipeline(
     private fun pump() {
         if (closed || inFlight != null) return
         if (stopRequested) {
+            // Waiting out a retry back-off, the settle pause or write-only spacing.
+            if (stopTimer != null || stopPhase == StopPhase.SETTLE) return
             if (stopCallbacks.isNotEmpty() && stopPart < stopWrites.size) {
-                send(InFlight(Kind.STOP, write = stopWrites[stopPart], part = stopPart), stopWrites[stopPart].bytes)
+                val part = stopWrites[stopPart]
+                send(InFlight(Kind.STOP, write = part, part = stopPart, stopPhase = stopPhase), part.bytes)
             }
             return
         }
@@ -642,6 +735,7 @@ class LovenseCommandPipeline(
         if (command.kind == Kind.STOP) stopPartAttempts++
         command.startedAtMs = scheduler.nowElapsedMs()
         inFlight = command
+        observe(CommandStage.SENT, command)
         val started = try {
             transport.write(bytes)
         } catch (e: SecurityException) {
@@ -658,19 +752,63 @@ class LovenseCommandPipeline(
         }
     }
 
-    /** The current stop part failed or went unanswered: retry it, or move on. */
+    /**
+     * The current stop part failed or went unanswered: retry it after a short,
+     * growing back-off (a radio that is momentarily busy gets time to clear),
+     * or move on to the next motor.
+     */
     private fun retryOrAdvanceStop() {
-        if (stopPartAttempts < MAX_STOP_ATTEMPTS) {
-            pump()
+        val limit = if (stopPhase == StopPhase.DELIVER) MAX_STOP_DELIVER_ATTEMPTS else MAX_STOP_ATTEMPTS
+        if (stopPartAttempts < limit) {
+            stopTimer = scheduler.postDelayed(STOP_RETRY_BACKOFF_MS * stopPartAttempts) {
+                stopTimer = null
+                pump()
+            }
         } else {
             advanceStop()
         }
     }
 
     private fun advanceStop() {
+        if (!stopRequested) return
         stopPart++
         stopPartAttempts = 0
-        if (stopPart >= stopWrites.size) finishStop(stopResult()) else pump()
+        if (stopPart < stopWrites.size) {
+            pump()
+            return
+        }
+        when (stopPhase) {
+            StopPhase.DELIVER -> beginSettle()
+            StopPhase.CONFIRM -> finishStop(stopResult())
+            StopPhase.SETTLE -> Unit
+        }
+    }
+
+    /** Every motor has been told to stop once. Give the device a moment to answer. */
+    private fun beginSettle() {
+        stopPhase = StopPhase.SETTLE
+        if (ackMode == AckMode.REPLY && deliveredStops > 0 && settleOks >= deliveredStops) {
+            beginConfirm()
+            return
+        }
+        val wait = if (ackMode == AckMode.WRITE_ONLY || deliveredStops == 0) STOP_REPEAT_SPACING_MS else STOP_SETTLE_MS
+        stopTimer = scheduler.postDelayed(wait) {
+            stopTimer = null
+            beginConfirm()
+        }
+    }
+
+    private fun beginConfirm() {
+        if (!stopRequested || stopPhase != StopPhase.SETTLE) return
+        if (ackMode == AckMode.REPLY) {
+            // Deliver-pass answers still owed must never count as a confirm-pass acknowledgement.
+            repeat((deliveredStops - settleOks).coerceAtLeast(0)) { noteUnansweredOk() }
+        }
+        trace("Stop sequence $stopSequences: $deliveredStops of ${stopWrites.size} stop commands delivered; confirming")
+        stopPhase = StopPhase.CONFIRM
+        stopPart = 0
+        stopPartAttempts = 0
+        pump()
     }
 
     private fun stopResult(): StopConfirmation = when {
@@ -682,6 +820,9 @@ class LovenseCommandPipeline(
     private fun finishStop(result: StopConfirmation) {
         if (!stopRequested) return
         stopRequested = false
+        stopTimer?.cancel()
+        stopTimer = null
+        trace("Stop sequence $stopSequences finished: ${result.name}")
         val callbacks = stopCallbacks.toList()
         stopCallbacks.clear()
         callbacks.forEach { it(result) }
@@ -691,6 +832,7 @@ class LovenseCommandPipeline(
         val current = inFlight ?: return
         current.timeout?.cancel()
         inFlight = null
+        observe(CommandStage.DROPPED, current)
         when (current.kind) {
             Kind.QUERY -> completeActiveQuery(null)
             Kind.LEVEL -> {
@@ -725,6 +867,18 @@ class LovenseCommandPipeline(
 
         /** Attempts per stop part (each motor's stop is retried independently). */
         const val MAX_STOP_ATTEMPTS = 2
+
+        /** Attempts per motor in the deliver pass, where a write the radio refuses is retried. */
+        const val MAX_STOP_DELIVER_ATTEMPTS = 3
+
+        /** Back-off per failed stop attempt: 50 ms, then 100 ms. */
+        const val STOP_RETRY_BACKOFF_MS = 50L
+
+        /** Longest wait for the deliver pass to be answered before confirming. */
+        const val STOP_SETTLE_MS = 300L
+
+        /** Gap between repeated stop writes to a device that does not answer them. */
+        const val STOP_REPEAT_SPACING_MS = 60L
         const val WRITE_TIMEOUT_MS = 1_000L
 
         /**
@@ -734,7 +888,7 @@ class LovenseCommandPipeline(
          */
         const val LEVEL_REPLY_TIMEOUT_MS = 1_000L
         const val QUERY_REPLY_TIMEOUT_MS = 500L
-        const val STOP_REPLY_TIMEOUT_MS = 1_000L
+        const val STOP_REPLY_TIMEOUT_MS = 700L
         const val MAX_LINE_LENGTH = 64
 
         /** Quiet time after which an unterminated reply is taken as complete. */

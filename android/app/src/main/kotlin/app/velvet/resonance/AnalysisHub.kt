@@ -18,9 +18,34 @@ class AnalysisHub(capacity: Int = DEFAULT_CAPACITY) {
     private var count = 0
     private val lock = Any()
 
-    /** Position of the newest frame handed to the UI, for flag aggregation. */
-    private var lastReadMediaId: String? = null
-    private var lastReadPositionUs = Long.MIN_VALUE
+    /**
+     * Where one reader last read, so transient flags between its reads are
+     * merged for it alone. Each consumer (the visualiser, the music follower)
+     * has its own, so one never takes another's onsets.
+     */
+    class ReadCursor {
+        internal var mediaId: String? = null
+        internal var positionUs = Long.MIN_VALUE
+    }
+
+    /** The visualiser's cursor (the default reader). */
+    private val uiCursor = ReadCursor()
+    private val cursors = mutableListOf(uiCursor)
+
+    /** Frames committed since the process started, for diagnostics. */
+    @Volatile var committedFrames: Long = 0
+        private set
+
+    /** Analysis timestamp of the newest committed frame, for diagnostics. */
+    @Volatile var newestPositionUs: Long = -1
+        private set
+
+    /** A new independent reader. */
+    fun newCursor(): ReadCursor = synchronized(lock) { ReadCursor().also { cursors += it } }
+
+    fun releaseCursor(cursor: ReadCursor) {
+        synchronized(lock) { if (cursor !== uiCursor) cursors.remove(cursor) }
+    }
 
     @Volatile var equaliser: EqualiserSettings = EqualiserSettings.FLAT
         private set
@@ -47,6 +72,8 @@ class AnalysisHub(capacity: Int = DEFAULT_CAPACITY) {
             ring[head].copyFrom(frame)
             head = (head + 1) % ring.size
             if (count < ring.size) count++
+            committedFrames++
+            newestPositionUs = frame.positionUs
         }
     }
 
@@ -65,7 +92,8 @@ class AnalysisHub(capacity: Int = DEFAULT_CAPACITY) {
                 }
                 count = kept
             }
-            lastReadPositionUs = Long.MIN_VALUE
+            cursors.forEach { it.positionUs = Long.MIN_VALUE }
+            newestPositionUs = -1
         }
     }
 
@@ -75,7 +103,9 @@ class AnalysisHub(capacity: Int = DEFAULT_CAPACITY) {
      * every frame since the previous read are merged in, so none is lost
      * between UI updates. Returns false if no frame within [MAX_GAP_US].
      */
-    fun frameAt(mediaId: String, positionUs: Long, out: AnalysisFrame): Boolean = synchronized(lock) {
+    fun frameAt(mediaId: String, positionUs: Long, out: AnalysisFrame, cursor: ReadCursor = uiCursor): Boolean = synchronized(lock) {
+        val lastReadMediaId = cursor.mediaId
+        val lastReadPositionUs = cursor.positionUs
         var best: AnalysisFrame? = null
         for (i in 0 until count) {
             val f = ring[(head - 1 - i + ring.size) % ring.size]
@@ -101,8 +131,8 @@ class AnalysisHub(capacity: Int = DEFAULT_CAPACITY) {
             out.suddenChange = out.suddenChange || f.suddenChange
             out.tempoChanged = out.tempoChanged || f.tempoChanged
         }
-        lastReadMediaId = mediaId
-        lastReadPositionUs = best.positionUs
+        cursor.mediaId = mediaId
+        cursor.positionUs = best.positionUs
         true
     }
 

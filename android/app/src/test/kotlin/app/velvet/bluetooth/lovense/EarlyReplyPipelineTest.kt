@@ -82,7 +82,9 @@ class EarlyReplyPipelineTest {
         val p = pipeline()
         var result: StopConfirmation? = null
         p.stop { result = it }
-        p.reply("OK;")
+        p.onWriteComplete(true) // deliver pass
+        p.reply("OK;") // its answer: confirm pass starts
+        p.reply("OK;") // confirm answer, before the write callback
         assertNull(result)
         p.onWriteComplete(true)
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
@@ -98,6 +100,12 @@ class EarlyReplyPipelineTest {
         assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;"), written)
         p.reply("OK;")
         p.onWriteComplete(true)
+        assertEquals("both deliver answers in: confirm at once", 3, written.size)
+        p.reply("OK;")
+        p.onWriteComplete(true)
+        p.reply("OK;")
+        p.onWriteComplete(true)
+        assertEquals(listOf("Vibrate1:0;", "Vibrate2:0;", "Vibrate1:0;", "Vibrate2:0;"), written)
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
     }
 
@@ -113,10 +121,12 @@ class EarlyReplyPipelineTest {
         p.onWriteComplete(true)
         assertEquals(listOf("Vibrate:12;", "Vibrate:0;"), written)
         p.onWriteComplete(true)
+        p.reply("OK;") // answers the deliver pass; the early OK was Vibrate:12's
+        p.onWriteComplete(true)
         p.reply("OK;")
-        // The early OK was used by Vibrate:12, so this one is the stop's own.
         assertEquals(StopConfirmation.ACKNOWLEDGED, result)
     }
+
 
     @Test
     fun unterminatedReplyIsTakenAfterSilence() {
