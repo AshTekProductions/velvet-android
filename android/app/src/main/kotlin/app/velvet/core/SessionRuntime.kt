@@ -107,9 +107,9 @@ class SessionRuntime(
      *    (or by anything else) is stopped by one press.
      * Never starts or resumes anything.
      */
-    fun emergencyStop() {
+    fun emergencyStop(inputLatencyMs: Long? = null) {
         checkThread()
-        diagnostics.stopEvent("Pineapples pressed (session ${phase.name})")
+        diagnostics.pineapplesPressed("Pineapples pressed (session ${phase.name})", inputLatencyMs)
         when (phase) {
             SessionPhase.ACTIVE -> stop(StopReason.EMERGENCY_STOP)
             SessionPhase.STOPPING -> diagnostics.stopEvent("A stop is already in progress; it continues")
@@ -276,7 +276,6 @@ class SessionRuntime(
         channelPercents = channelPercents.map { 0 }
         // Stops bypass smoothing entirely: the shaper is discarded, not ramped down.
         shaper = null
-        publish()
 
         val stoppingId = sessionId
         var completed = false
@@ -288,6 +287,7 @@ class SessionRuntime(
         val device = adapter
         if (device == null || device.linkState != DeviceLinkState.READY) {
             diagnostics.stopEvent("No connected device to send the stop to")
+            publish()
             complete(StopConfirmation.UNCONFIRMED)
             return
         }
@@ -296,9 +296,11 @@ class SessionRuntime(
             complete(StopConfirmation.UNCONFIRMED)
         }
         diagnostics.stopEvent("Stop commands queued ahead of everything else")
+        // The device is told first; telling the UI can wait a few milliseconds.
         device.stop { confirmation ->
             if (scheduler.isOnSchedulerThread()) complete(confirmation) else scheduler.post { complete(confirmation) }
         }
+        if (phase == SessionPhase.STOPPING) publish()
     }
 
     fun snapshot(): SessionSnapshot {
@@ -395,7 +397,9 @@ class SessionRuntime(
             lastCheckpointElapsed = elapsed
             listener?.onCheckpoint(snapshot())
         }
-        tickTask = scheduler.postDelayed(tickIntervalMs) { tick(token) }
+        // Music hits last about 300 ms, so a music session samples faster than patterns.
+        val interval = if (currentSpec.source == PatternSource.MUSIC) minOf(tickIntervalMs, MUSIC_TICK_MS) else tickIntervalMs
+        tickTask = scheduler.postDelayed(interval) { tick(token) }
     }
 
     private fun scheduleLimit(token: Long) {
@@ -494,6 +498,7 @@ class SessionRuntime(
         const val NO_TOKEN = 0L
         const val STANDALONE_PENDING = "PENDING"
         const val DEFAULT_TICK_MS = 250L
+        const val MUSIC_TICK_MS = 100L
         const val STOP_GUARD_MS = 4_000L
         const val CHECKPOINT_INTERVAL_MS = 30_000L
         const val MAX_GRAPH_POINTS = 240

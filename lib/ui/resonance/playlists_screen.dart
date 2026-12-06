@@ -38,22 +38,22 @@ class PlaylistsScreen extends StatelessWidget {
                 onPressed: () => createPlaylistDialog(context),
               ),
               const SizedBox(height: 12),
-              _PlaylistRow(
+              PlaylistRow(
                 icon: VelvetIcons.heart,
                 title: 'Favourites',
                 count: favourites.length,
                 onTap: () => openResonancePage<void>(
                   context,
-                  const _SmartListScreen(favourites: true),
+                  const SmartListScreen(favourites: true),
                 ),
               ),
-              _PlaylistRow(
+              PlaylistRow(
                 icon: VelvetIcons.hourglass,
                 title: 'Recently played',
                 count: r.recentlyPlayed().length,
                 onTap: () => openResonancePage<void>(
                   context,
-                  const _SmartListScreen(favourites: false),
+                  const SmartListScreen(favourites: false),
                 ),
               ),
               const SectionHeader('Your playlists'),
@@ -65,7 +65,7 @@ class PlaylistsScreen extends StatelessWidget {
             ],
             sliver: SliverList.builder(
               itemCount: lists.length,
-              itemBuilder: (BuildContext context, int i) => _PlaylistRow(
+              itemBuilder: (BuildContext context, int i) => PlaylistRow(
                 icon: VelvetIcons.playlist,
                 title: lists[i].name,
                 count: lists[i].trackIds.length,
@@ -82,8 +82,9 @@ class PlaylistsScreen extends StatelessWidget {
   }
 }
 
-class _PlaylistRow extends StatelessWidget {
-  const _PlaylistRow({
+class PlaylistRow extends StatelessWidget {
+  const PlaylistRow({
+    super.key,
     required this.icon,
     required this.title,
     required this.count,
@@ -104,8 +105,8 @@ class _PlaylistRow extends StatelessWidget {
   );
 }
 
-class _SmartListScreen extends StatelessWidget {
-  const _SmartListScreen({required this.favourites});
+class SmartListScreen extends StatelessWidget {
+  const SmartListScreen({super.key, required this.favourites});
   final bool favourites;
 
   @override

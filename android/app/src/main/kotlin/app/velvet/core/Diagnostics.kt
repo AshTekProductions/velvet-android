@@ -82,17 +82,38 @@ class DiagnosticsRecorder(private val clock: () -> Long) {
     /** Counts by stage and kind, never trimmed. */
     private val counts = HashMap<String, Long>()
 
+    /** Monotonic time of the last Pineapples press, or -1. */
+    private var pressAtMs = -1L
+
     fun onCommand(event: CommandEvent) {
         commands.add(event)
         val key = "${event.kind.name}.${event.stage.name}"
         counts[key] = (counts[key] ?: 0) + 1
+        // Every step of the stop itself joins the stop lifecycle, timed from the press.
+        if (event.kind == CommandKind.STOP || event.stage == CommandStage.DROPPED) {
+            stopEvent("${event.text.ifEmpty { event.kind.name }} ${STAGE_TEXT[event.stage]}")
+        }
     }
 
     fun count(kind: CommandKind, stage: CommandStage): Long = counts["${kind.name}.${stage.name}"] ?: 0
 
     fun onOutput(sample: OutputSample) = outputs.add(sample)
 
-    fun stopEvent(text: String) = stops.add(StopEvent(clock(), text))
+    /**
+     * Pineapples was pressed. [inputLatencyMs] is the time from the touch to
+     * native code, when the UI could measure it. Later stop events within
+     * [STOP_TIMELINE_MS] are labelled with their time since this press.
+     */
+    fun pineapplesPressed(text: String, inputLatencyMs: Long?) {
+        pressAtMs = clock()
+        stops.add(StopEvent(pressAtMs, if (inputLatencyMs == null) text else "$text; touch to native $inputLatencyMs ms"))
+    }
+
+    fun stopEvent(text: String) {
+        val now = clock()
+        val since = now - pressAtMs
+        stops.add(StopEvent(now, if (pressAtMs >= 0 && since <= STOP_TIMELINE_MS) "+$since ms  $text" else text))
+    }
 
     fun transition(text: String) = transitions.add(StopEvent(clock(), text))
 
@@ -104,5 +125,14 @@ class DiagnosticsRecorder(private val clock: () -> Long) {
         const val MAX_STOP_EVENTS = 80
         const val MAX_TRANSITIONS = 60
         const val MAX_ERRORS = 40
+        const val STOP_TIMELINE_MS = 5_000L
+        private val STAGE_TEXT = mapOf(
+            CommandStage.SENT to "handed to Bluetooth",
+            CommandStage.WRITTEN to "transmitted (Android confirmed the write)",
+            CommandStage.ACKNOWLEDGED to "answered \"OK\" by the device",
+            CommandStage.NO_REPLY to "written, no answer",
+            CommandStage.FAILED to "write failed (retried if a stop)",
+            CommandStage.DROPPED to "dropped for the stop",
+        )
     }
 }

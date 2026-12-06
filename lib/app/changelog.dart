@@ -20,6 +20,25 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.6.0',
+    versionCode: 12,
+    changes: <String>[
+      'Pineapples: the stop now reaches Bluetooth faster. Velvet asks Android '
+          'for a fast connection during sessions, and motor writes no longer '
+          'pile up ahead of a stop.',
+      'Pineapples is also in the profile switcher during a session, and '
+          'Diagnostics shows a millisecond timeline of every stop.',
+      'Resonance is now a plain music player: Songs, Albums, Artists and '
+          'Playlists (with Favourites and Recently played), search, and a '
+          'cleaner Now Playing screen with queue, volume and Silent Resonance.',
+      'Analysis details moved to Settings › Developer diagnostics.',
+      'Home shows the preferences your next session will use.',
+      'Still a controlled-validation beta: nothing has been checked on a '
+          'physical device. Following the music works only with the simulated '
+          'device. Always be ready to switch your device off by hand.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.5.1',
     versionCode: 11,
     changes: <String>[

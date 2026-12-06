@@ -18,6 +18,7 @@ import '../components/velvet_icon.dart';
 import '../components/velvet_page.dart';
 import '../theme/velvet_theme.dart';
 import 'connection_report_screen.dart';
+import '../resonance/visualiser.dart';
 import 'diagnostics_centre.dart';
 
 /// Optional developer diagnostics. Off unless switched on in Settings.
@@ -329,10 +330,29 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen>
           ('Analysis frames produced', _text(music['analysisFrames'])),
           ('Analysis held', _text(music['analysisHeld'])),
           ('Newest analysis at', _ms(music['newestAnalysisMs'])),
+          (
+            'Analysis behind playback',
+            music['playing'] == true &&
+                    music['positionMs'] is num &&
+                    music['newestAnalysisMs'] is num &&
+                    (music['newestAnalysisMs'] as num) >= 0
+                ? '${(music['positionMs'] as num) - (music['newestAnalysisMs'] as num)} ms '
+                      '(negative = analysed ahead of what you hear)'
+                : '—',
+          ),
           ('Follower status', _text(music['status'])),
           ('Frames used by session', _text(music['framesUsed'])),
           ('Hits used by session', _text(music['hitsUsed'])),
         ],
+      ),
+      const SectionHeader('Live music analysis'),
+      // Tempo, dynamics and detected hits, as the analyser reports them while
+      // music plays. Moved here from Now Playing.
+      VisualFeed(
+        builder: (BuildContext context, VisualState vs) => VelvetPanel(
+          padding: const EdgeInsets.all(12),
+          child: AnalysisReadout(state: vs),
+        ),
       ),
       _Section(
         title: 'Echo voice',

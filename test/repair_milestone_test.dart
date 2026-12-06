@@ -204,6 +204,12 @@ void main() {
       );
       expect(find.textContaining('Voice (Echo): off'), findsOneWidget);
       expect(find.textContaining('Profile:'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Preferences: Slow Build · fluctuating · smooth changes · starts at 60% of your limit',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets(

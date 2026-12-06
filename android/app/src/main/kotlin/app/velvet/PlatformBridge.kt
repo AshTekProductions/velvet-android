@@ -187,7 +187,7 @@ class PlatformBridge(private val activity: MainActivity) {
                     result.success(null)
                 }
                 "emergencyStop" -> {
-                    core.emergencyStop()
+                    core.emergencyStop(call.argument<Number>("touchUptimeMs")?.toLong())
                     result.success(null)
                 }
                 "stopForReason" -> {

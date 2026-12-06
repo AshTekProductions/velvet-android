@@ -9,22 +9,30 @@ import '../components/velvet_icon.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
 import 'audio_settings_screen.dart';
+import 'playlists_screen.dart';
 import 'resonance_page.dart';
 import 'resonance_widgets.dart';
 
 enum LibraryView {
-  tracks('Tracks'),
+  tracks('Songs'),
   albums('Albums'),
   artists('Artists'),
-  folders('Sources');
+  playlists('Playlists');
 
   const LibraryView(this.label);
   final String label;
 }
 
 class MusicLibraryScreen extends StatefulWidget {
-  const MusicLibraryScreen({super.key, this.initial = LibraryView.tracks});
+  const MusicLibraryScreen({
+    super.key,
+    this.initial = LibraryView.tracks,
+    this.embedded = false,
+  });
   final LibraryView initial;
+
+  /// Shown as the Resonance tab itself (no back button).
+  final bool embedded;
 
   @override
   State<MusicLibraryScreen> createState() => _MusicLibraryScreenState();
@@ -57,11 +65,11 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen> {
       LibraryView.artists => <Object>[
         for (final (String, int) a in r.artists(search: q)) a,
       ],
-      LibraryView.folders =>
-        r.sources
+      LibraryView.playlists =>
+        r.playlists
             .where(
-              (MusicSource s) =>
-                  q.isEmpty || s.name.toLowerCase().contains(q.toLowerCase()),
+              (Playlist p) =>
+                  q.isEmpty || p.name.toLowerCase().contains(q.toLowerCase()),
             )
             .toList(),
     };
@@ -78,10 +86,25 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen> {
           final VelvetStyle style = VelvetStyle.of(context);
           final List<Object> rows = _compute(r);
           return ResonanceListPage(
-            title: 'Library',
+            title: widget.embedded ? 'Resonance' : 'Library',
             subtitle:
-                '${r.tracks.length} ${r.tracks.length == 1 ? 'track' : 'tracks'}',
-            actions: <Widget>[audioSettingsIcon(context)],
+                '${r.tracks.length} ${r.tracks.length == 1 ? 'song' : 'songs'}',
+            showBack: !widget.embedded,
+            actions: <Widget>[
+              VelvetIconButton(
+                icon: VelvetIcons.plus,
+                label: 'Add music',
+                color: VelvetColors.silver,
+                onPressed: () => showVelvetSheet<void>(
+                  context,
+                  (BuildContext sheet) => const Padding(
+                    padding: EdgeInsets.fromLTRB(18, 18, 18, 18),
+                    child: ImportButtons(),
+                  ),
+                ),
+              ),
+              audioSettingsIcon(context),
+            ],
             header: <Widget>[
               Wrap(
                 alignment: WrapAlignment.center,
@@ -102,7 +125,9 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen> {
                 onChanged: (_) => setState(() {}),
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: 'Search title, artist, album, genre',
+                  hintText: _view == LibraryView.playlists
+                      ? 'Search playlists'
+                      : 'Search songs, artists, albums',
                   prefixIcon: const Padding(
                     padding: EdgeInsets.all(12),
                     child: VelvetIcon(VelvetIcons.search, size: 20),
@@ -154,6 +179,33 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen> {
                   _PlayShuffleRow(tracks: rows.cast<MusicTrack>()),
                 ],
               ],
+              if (_view == LibraryView.playlists) ...<Widget>[
+                const SizedBox(height: 10),
+                VelvetButton(
+                  label: 'New playlist',
+                  icon: VelvetIcons.plus,
+                  onPressed: () => createPlaylistDialog(context),
+                ),
+                const SizedBox(height: 6),
+                PlaylistRow(
+                  icon: VelvetIcons.heart,
+                  title: 'Favourites',
+                  count: r.query(filter: TrackFilter.favourites).length,
+                  onTap: () => openResonancePage<void>(
+                    context,
+                    const SmartListScreen(favourites: true),
+                  ),
+                ),
+                PlaylistRow(
+                  icon: VelvetIcons.hourglass,
+                  title: 'Recently played',
+                  count: r.recentlyPlayed().length,
+                  onTap: () => openResonancePage<void>(
+                    context,
+                    const SmartListScreen(favourites: false),
+                  ),
+                ),
+              ],
               if (r.scanningFolder != null) ...<Widget>[
                 const SizedBox(height: 10),
                 Text(
@@ -165,15 +217,19 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen> {
               if (r.tracks.isEmpty) ...<Widget>[
                 const SizedBox(height: 16),
                 const NoticePanel(
-                  title: 'Your library is empty',
-                  body: 'Choose a folder of music or individual tracks. Velvet reads them where they are; nothing is copied or uploaded.',
+                  title: 'Bring your own music',
+                  body:
+                      'Choose a folder of music or individual songs already on this phone. Velvet plays them '
+                      'where they are: nothing is copied, uploaded or streamed, and the microphone is never used.',
                 ),
                 const SizedBox(height: 12),
                 const ImportButtons(),
               ] else if (rows.isEmpty) ...<Widget>[
                 const SizedBox(height: 24),
                 Text(
-                  'Nothing matches.',
+                  _view == LibraryView.playlists && _search.text.isEmpty
+                      ? 'No playlists yet. Make one here, or long-press a song and choose “Add to playlist”.'
+                      : 'Nothing matches.',
                   style: style.text.body,
                   textAlign: TextAlign.center,
                 ),
@@ -243,27 +299,14 @@ class _MusicLibraryScreenState extends State<MusicLibraryScreen> {
             ),
           ),
         );
-      case final MusicSource s:
-        final int n = r.tracks
-            .where((MusicTrack t) => t.sourceUri == s.uri)
-            .length;
-        return _GroupRow(
-          art: _IconBox(
-            s.kind == SourceKind.folder
-                ? VelvetIcons.folder
-                : VelvetIcons.music,
-          ),
-          title: s.name,
-          subtitle: s.kind == SourceKind.folder
-              ? 'Folder · $n ${n == 1 ? 'track' : 'tracks'}'
-              : 'Single track',
+      case final Playlist p:
+        return PlaylistRow(
+          icon: VelvetIcons.playlist,
+          title: p.name,
+          count: p.trackIds.length,
           onTap: () => openResonancePage<void>(
             context,
-            TrackListScreen(
-              title: s.name,
-              tracksOf: (ResonanceController r) =>
-                  r.query(sourceUri: s.uri, sort: TrackSort.album),
-            ),
+            PlaylistDetailScreen(playlistId: p.id),
           ),
         );
       default:

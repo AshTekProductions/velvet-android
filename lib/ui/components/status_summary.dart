@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_services.dart';
 import '../../engine/core_state.dart';
+import '../../engine/pattern_spec.dart';
+import '../../engine/session_preferences.dart';
 import '../../resonance/resonance_models.dart';
 import '../theme/velvet_colors.dart';
 import '../theme/velvet_theme.dart';
@@ -35,6 +37,7 @@ class StatusSummary extends StatelessWidget {
             'Profile: ${services.profiles.active.name}',
             VelvetColors.silver,
           ),
+          _preferencesLine(),
           _musicLine(services.resonance.player),
           _echoLine(),
           if (services.sessions.restriction case final String r)
@@ -101,6 +104,28 @@ class StatusSummary extends StatelessWidget {
         VelvetColors.muted,
       ),
     };
+  }
+
+  /// What the next session will use, in plain words.
+  _Line _preferencesLine() {
+    final SessionPreferences p = services.profiles.active.preferences;
+    final DeviceState d = services.sessions.device;
+    final int motors = d.capabilities?.channels.length ?? 0;
+    String motorText = '';
+    if (d.isReady && motors > 1) {
+      final int on = p
+          .channelsFor(d.modelCode, motors)
+          .where((ChannelSetting s) => s.enabled)
+          .length;
+      motorText = ' · $on of $motors motors on';
+    }
+    return _Line(
+      VelvetIcons.info,
+      'Preferences: ${p.style.label} · ${p.waveform.detail.toLowerCase()} · '
+      '${p.transition.label.toLowerCase()} changes · '
+      'starts at ${p.startingIntensityPercent}% of your limit$motorText',
+      VelvetColors.silver,
+    );
   }
 
   _Line _musicLine(PlayerSnapshot p) {

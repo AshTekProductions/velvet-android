@@ -1,9 +1,9 @@
-# Physical validation checklist (1.5.0 controlled-validation beta)
+# Physical validation checklist (1.6.0 controlled-validation beta)
 
-Nothing in 1.5.0 has been verified with a physical device. This checklist covers what must be observed on real hardware before any claim of physical validation. `safetyValidated` stays `false` for every model until these pass and the evidence is reviewed.
+Nothing in 1.6.0 has been verified with a physical device. This checklist covers what must be observed on real hardware before any claim of physical validation. `safetyValidated` stays `false` for every model until these pass and the evidence is reviewed.
 
 **Before starting**
-- Use Velvet 1.5.0 (Settings shows "Version 1.5.0"). Phone battery above 30%.
+- Use Velvet 1.6.0 (Settings shows "Version 1.6.0"). Phone battery above 30%.
 - Hold the device in your hand or have it on a surface where you can see and feel it. Be ready to switch it off by hand at any moment.
 - Check that Home does **not** say "Simulated device". A simulated session proves nothing physical.
 - After each test, open Developer diagnostics and use **Save** (or **Copy**) at the end of the page (it leaves out addresses, names and serial numbers). Keep the reports to send with your results. Do not post them publicly.
@@ -23,6 +23,9 @@ For each: start a session at Medium style, wait until both motors are clearly ru
 | 1.7 | Switch the toy off during a session | Session ends with a connection-lost message; Velvet never claims it stopped the device. |
 | 1.8 | Settings › Safety limits › Session length at 5 min; let a session run out | Motors stop at the limit. |
 | 1.9 | Compare stopped-screen wording with what you felt | If it says "Device acknowledged stop" while the device is still vibrating, that is a failure: report it at once. "Sent, not answered" with a still device is honest but means Velvet cannot confirm stops for this device. |
+| 1.10 | During a session open the profile chip (switcher) and press its Pineapples | As 1.1. |
+
+**Stop timing (1.6.0).** After each press, Developer diagnostics › *Stop lifecycle* lists every step with "+N ms" since the press: "touch to native" (app input), "Session invalidated", "Vibrate1:0; / Vibrate2:0; transmitted" (handed over and confirmed by Android), "answered OK" (device reply) and "Stop result". Note the time at which you *felt* the motors stop. If both motors were transmitted within about 100 ms but kept vibrating noticeably longer, the delay is in the radio link or the device, not in Velvet: report it with the saved report.
 
 ## 2. Edge 2 (two motors)
 
@@ -51,6 +54,7 @@ For each: start a session at Medium style, wait until both motors are clearly ru
 | 4.3 | Play a voice during a session, press Pineapples | Voice stops at once, together with the session. |
 | 4.4 | Preview a new recording | Starts quietly. |
 | 4.5 | Play music in Resonance and start a session normally | The session does **not** follow the music. "Follow music" is offered only for the simulated device. |
+| 4.6 | Resonance › + › import a song (e.g. a track of your own), play it, seek, pause, skip | Plays, seeks and pauses normally; Now Playing shows "Follow Music: not available with a real device yet". |
 
 ## Report back
 

@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import app.velvet.bluetooth.BleScanner
 import app.velvet.bluetooth.DeviceHub
 import app.velvet.bluetooth.DiscoveredDevice
@@ -294,8 +295,14 @@ class VelvetCore private constructor(private val app: Context) {
      * Each part is posted ahead of all other queued work on its own thread,
      * so nothing (smoothing, audio, UI updates) can delay it.
      */
-    fun emergencyStop() {
-        scheduler.postAtFront { runtime.emergencyStop() }
+    /**
+     * Pineapples. [touchUptimeMs] is the touch event's time on the
+     * [SystemClock.uptimeMillis] clock (Android stamps MotionEvents with it),
+     * so the time from touch to here can be recorded for diagnostics.
+     */
+    fun emergencyStop(touchUptimeMs: Long? = null) {
+        val inputLatency = touchUptimeMs?.let { SystemClock.uptimeMillis() - it }?.takeIf { it in 0..10_000 }
+        scheduler.postAtFront { runtime.emergencyStop(inputLatency) }
         main.postAtFrontOfQueue { emergencyListeners.forEach { it() } }
     }
 

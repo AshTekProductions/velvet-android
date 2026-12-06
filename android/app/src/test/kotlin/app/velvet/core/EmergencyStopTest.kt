@@ -168,12 +168,20 @@ class EmergencyStopTest {
 
     @Test fun `the stop lifecycle is recorded for diagnostics`() {
         val (_, runtime) = running()
-        runtime.emergencyStop()
+        runtime.emergencyStop(inputLatencyMs = 12)
         scheduler.advanceBy(5_000)
         val events = runtime.diagnostics.stops.toList().map { it.text }
-        assertTrue(events.first().startsWith("Pineapples pressed (session ACTIVE)"))
-        assertTrue(events.any { it.startsWith("Session invalidated (EMERGENCY_STOP)") })
-        assertTrue(events.last(), events.last().startsWith("Stop result: "))
+        assertTrue(events.first(), events.first().startsWith("Pineapples pressed (session ACTIVE); touch to native 12 ms"))
+        // Invalidation happens in the same instant as the press, timed from it.
+        assertTrue(events.toString(), events.any { it.startsWith("+0 ms  Session invalidated (EMERGENCY_STOP)") })
+        assertTrue(events.last(), events.last().contains("Stop result: "))
+        // Each motor's stop is timed from the press, so app, Bluetooth and
+        // device delays can be told apart.
+        for (motor in listOf("Vibrate1:0;", "Vibrate2:0;")) {
+            val line = events.first { it.contains("$motor transmitted") }
+            val ms = Regex("^\\+(\\d+) ms").find(line)!!.groupValues[1].toLong()
+            assertTrue("$motor transmitted $ms ms after the press", ms < 200)
+        }
         assertTrue(runtime.diagnostics.count(CommandKind.STOP, CommandStage.WRITTEN) >= 4)
     }
 
