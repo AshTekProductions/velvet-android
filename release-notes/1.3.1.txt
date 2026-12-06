@@ -1,0 +1,9 @@
+Velvet 1.3.1 (beta)
+
+This is a beta build for testing a Bluetooth fix on real hardware. It has not yet been confirmed to work with a physical device.
+
+- Lovense Edge and other models: Velvet now keeps a device's reply even when it arrives before Android confirms the request was sent. Previously such replies were discarded, which could make identification fail every time.
+- Replies without a closing ";" and replies padded with blank bytes are now understood.
+- New Connection report (from a failed connection on Let's Connect, or Settings > Developer diagnostics): each step of the last connection attempt and what the device sent back, with a Copy button. It stays on this phone and leaves out the device address and serial number.
+- Clearer messages: each kind of failure (connection, service discovery, notifications, no reply, unreadable reply, unsupported model) now has its own message that says exactly what was sent - nothing, or only identification requests. No motor commands are ever sent before a device is identified.
+- No model has been tested on physical hardware yet. Always be ready to switch your device off by hand. Your profiles, preferences, history and settings are kept.

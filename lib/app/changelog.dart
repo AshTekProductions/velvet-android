@@ -20,6 +20,25 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.3.1',
+    versionCode: 7,
+    changes: <String>[
+      'Beta build for testing a Bluetooth fix. It has not yet been confirmed '
+          'to work with a physical device.',
+      'Velvet now keeps a device\'s reply even when it arrives before Android '
+          'confirms the request was sent. Previously this could make '
+          'identification fail every time.',
+      'New Connection report: each step of the last connection attempt, with '
+          'a Copy button. Find it under a failed connection on Let\'s Connect or '
+          'in Settings › Developer diagnostics. It stays on this phone and leaves '
+          'out the device address and serial number.',
+      'Each kind of connection failure now has its own message saying exactly '
+          'what was sent. No motor commands are sent before a device is identified.',
+      'No model has been tested on physical hardware yet. Your profiles, '
+          'preferences, history and settings are kept.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.3.0',
     versionCode: 6,
     changes: <String>[
