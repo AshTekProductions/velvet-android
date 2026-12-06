@@ -107,7 +107,7 @@ void main() {
         v2.close();
 
         final VelvetDatabase v3 = VelvetDatabase.open(path, hexKey: null);
-        expect(v3.version, 3);
+        expect(v3.version, VelvetDatabase.schemaVersion);
         final SessionEntry old = SessionRepository(v3).byId('old')!;
         expect(old.name, 'Slow Burn #1');
         expect(old.samples, <int>[10, 20]);

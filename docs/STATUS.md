@@ -1,3 +1,29 @@
+# Implementation status, 2026-12-06 (v1.4.0+9 Resonance beta)
+
+## v1.4.0: Resonance, local music with analysis (see `RESONANCE.md`)
+
+- **Feature:** a local SAF music library with the following:
+  - Media3 playback: background, notification, lock screen and headset controls, audio focus, pause on unplug.
+  - Real-time analysis: onsets, kick/snare/cymbal-like hits, bass/mid/treble, dynamics and tempo.
+  - Four visualiser styles.
+  - Silent Resonance: player volume 0, analysis and position continue, and the system volume is never touched.
+  - Playlists, favourites, recently played, queue editing, a six-band EQ, and an optional tab.
+- **Data:**
+  - Database schema v4 adds four music tables and changes no existing table. The v3 → v4 migration is tested with existing data.
+  - Music is excluded from backups; Wipe All Data and *Remove music library* remove it and release SAF grants.
+- **Permissions:** only `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is new. No storage, microphone or network additions.
+- **Safety:**
+  - No core references from Resonance.
+  - Music never starts, resumes or stops a session.
+  - Session music controls sit in the scrollable details, never near Pineapples (tested).
+  - `safetyValidated` is unchanged (false).
+- **Tests:** 273 Dart tests (1 tool test skipped) and 269 Kotlin tests pass, including the analyser accuracy fixtures and end-to-end analyser → hub → visual-reader timing. Format and analyzer are clean.
+- **Emulator:** the release-signed build was verified on an Android 14 emulator; see `RESONANCE.md` › Verified on the emulator. Two bugs found there are fixed:
+  - Shared event streams: the visualiser froze when a second listener left.
+  - The queue was lost after reopening Velvet.
+- **Not verified:** Pixel 5 performance and battery, Bluetooth headsets, wired unplugging, TalkBack, and real-world music accuracy.
+- **Next:** Velvet Echo (custom voice cues, including the voice volume mixer requirements), planned as 1.5.0.
+
 # Implementation status, 2026-12-05 (v1.3.0+6 built and signed, NOT published; v1.2.0+4 is the published release; the 1.2.1 hotfix is merged into 1.3.0)
 
 ## v1.3.0: multi-actuator management, session engine upgrade, Bluetooth activation fixes (built, awaiting review; not published)

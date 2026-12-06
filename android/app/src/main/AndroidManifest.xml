@@ -29,6 +29,8 @@
     <!-- Active-session foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Resonance: background music playback (local files only). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -70,6 +72,20 @@
             android:name=".service.SessionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!--
+          Resonance music playback (Media3). Not exported: only Velvet binds to it.
+          System media controls (notification, lock screen, Bluetooth) use the
+          platform media session, and the session itself refuses untrusted apps.
+        -->
+        <service
+            android:name=".resonance.ResonanceService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".service.StopSessionReceiver"

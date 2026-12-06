@@ -20,6 +20,28 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.4.0',
+    versionCode: 9,
+    changes: <String>[
+      'New: Resonance, a music player for music already on your phone. Add a '
+          'folder or single tracks; Velvet reads them where they are and never '
+          'copies, uploads or streams them. MP3, FLAC, WAV, AAC, M4A, Ogg and Opus.',
+      'Library with search, sorting, albums, artists, favourites, recently '
+          'played, playlists and a queue. Missing or damaged files are marked, '
+          'not silently dropped.',
+      'Playback continues in the background and on the lock screen, with '
+          'notification and headphone controls, its own volume and an equaliser.',
+      'Resonance analyses rhythm, bass, dynamics and tempo as music plays and '
+          'shows it as a visualiser. Silent Resonance mutes the music without '
+          "pausing it; your phone's volume is never changed.",
+      'Music is independent of device sessions: it never starts, resumes or '
+          'stops one, and Pineapples always comes first. You can hide the '
+          'Resonance tab in its settings.',
+      'Beta. No device has been tested on physical hardware yet. Your '
+          'profiles, preferences, history and settings are kept.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.3.2',
     versionCode: 8,
     changes: <String>[

@@ -56,7 +56,7 @@ While a session runs, `SessionOutbox` writes an encrypted "active" marker every 
 ## Storage
 
 - **Database:** SQLite3MultipleCiphers (via `package:sqlite3` build hooks), encrypted with ChaCha20-Poly1305. The 256-bit random key lives in `flutter_secure_storage` (RSA-OAEP-wrapped in the Android Keystore). The file is in `noBackupFilesDir`.
-- **Schema:** versioned with `PRAGMA user_version`. Migrations are append-only, and each runs in a transaction with its version bump. v1 holds settings, sessions, feedback and devices; v2 adds profiles and moves existing data to the default profile; v3 (1.3.0) adds two nullable columns, `sessions.channels_json` (per-motor traces) and `feedback_events.motor_count`, so every existing row keeps its meaning. A newer schema is refused, never "repaired".
+- **Schema:** versioned with `PRAGMA user_version`. Migrations are append-only, and each runs in a transaction with its version bump. v1 holds settings, sessions, feedback and devices; v2 adds profiles and moves existing data to the default profile; v3 (1.3.0) adds two nullable columns, `sessions.channels_json` (per-motor traces) and `feedback_events.motor_count`, so every existing row keeps its meaning. v4 (1.4.0) adds the four Resonance music tables and touches no existing table. A newer schema is refused, never "repaired".
 - **Bad data:** if the database cannot be decrypted, nothing is deleted. The user sees a recovery screen with *Try again* or a confirmed *Reset*, and Pineapples is still available there.
 - **Outbox:** finished sessions written natively (AES-GCM, Keystore key, `AtomicFile`) are committed to the database in one transaction and acknowledged only afterwards. Ingestion is idempotent.
 
@@ -66,7 +66,12 @@ While a session runs, `SessionOutbox` writes an encrypted "active" marker every 
 - Data is excluded from cloud backup and device transfer (`allowBackup=false`, `dataExtractionRules`, `fullBackupContent`).
 - Lock-screen notifications show only "Velvet · Session active".
 - Recents previews are hidden by default (`setRecentsScreenshotEnabled(false)` on Android 13+, `FLAG_SECURE` on 11–12). Screenshot blocking and the biometric or device-credential app lock are optional. The lock screen still offers Pineapples during a session.
+- Resonance (1.4.0) adds only `FOREGROUND_SERVICE_MEDIA_PLAYBACK`. Music is read through per-folder or per-file SAF grants, with no storage-wide permission, no microphone and no network data source; see `docs/RESONANCE.md`.
 - Release builds log nothing (`logDiagnostic` is compiled out), and debug logs carry operation names only.
+
+## Resonance (music)
+
+Resonance (1.4.0) is a separate subsystem with no reference to `VelvetCore`. `ResonanceService` is a Media3 `MediaSessionService` running ExoPlayer, with a custom audio processor that feeds the music analyser before volume is applied. The activity talks to it through a `MediaController` in `ResonanceBridge`. The UI talks to the bridge through its own method and event channels (`velvet/resonance*`). Playback runs on Media3's thread and the session pipeline runs on the core thread, so music cannot delay emergency stop, BLE or cutoffs. Rendering follows the same rules as the rest of the app: the visualiser redraws only when an analysis frame arrives, frames are sent only while a visualiser is visible and music plays, and nothing is sent with the screen off. Full details, accuracy and measurements are in `docs/RESONANCE.md`.
 
 ## Rendering and battery
 

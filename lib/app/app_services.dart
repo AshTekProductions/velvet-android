@@ -7,11 +7,14 @@ import '../core/app_log.dart';
 import '../engine/core_state.dart';
 import '../engine/session_controller.dart';
 import '../profiles/profile_controller.dart';
+import '../resonance/resonance_bridge.dart';
+import '../resonance/resonance_controller.dart';
 import '../services/core_bridge.dart';
 import '../services/system_bridge.dart';
 import '../updates/update_bridge.dart';
 import '../updates/update_controller.dart';
 import '../storage/database_key_store.dart';
+import '../storage/music_repository.dart';
 import '../storage/outbox_ingestor.dart';
 import '../storage/profile_repository.dart';
 import '../storage/session_repository.dart';
@@ -36,6 +39,7 @@ class AppServices {
     required this.profileRepository,
     required this.backup,
     required this.updates,
+    required this.resonance,
   });
 
   final CoreBridge core;
@@ -55,6 +59,10 @@ class AppServices {
   /// Connectivity and software updates. Built from its own bridge only.
   final UpdateController updates;
 
+  /// Resonance music. Independent of sessions and devices: nothing in it can
+  /// start, resume or stop a device session.
+  final ResonanceController resonance;
+
   StreamSubscription<CoreState>? _deviceSync;
 
   static const String databaseFileName = 'velvet.db';
@@ -66,6 +74,7 @@ class AppServices {
     required SystemBridge system,
     required DatabaseKeyStore keyStore,
     UpdateBridge? updateBridge,
+    ResonanceBridge? resonanceBridge,
   }) async {
     final AppInfo info = await system.appInfo();
     final String path =
@@ -86,6 +95,7 @@ class AppServices {
       databasePath: path,
       appInfo: info,
       updateBridge: updateBridge,
+      resonanceBridge: resonanceBridge,
     );
   }
 
@@ -98,6 +108,7 @@ class AppServices {
     required String databasePath,
     required AppInfo appInfo,
     UpdateBridge? updateBridge,
+    ResonanceBridge? resonanceBridge,
   }) {
     final SettingsRepository settingsRepo = SettingsRepository(database);
     final SessionRepository sessionRepo = SessionRepository(database);
@@ -157,6 +168,11 @@ class AppServices {
         sessions: sessionRepo,
         system: system,
       ),
+      resonance: ResonanceController(
+        bridge: resonanceBridge ?? MethodChannelResonanceBridge(),
+        repository: MusicRepository(database),
+        settings: settingsRepo,
+      ),
     );
     return services;
   }
@@ -172,6 +188,13 @@ class AppServices {
     if (settings.app.autoReconnect && !sessions.device.isReady) {
       await devices.reconnectRemembered();
     }
+    // Last, and never awaited ahead of device work: music is optional and a
+    // slow or failing player must not delay anything above.
+    unawaited(
+      resonance.attach().catchError(
+        (Object e) => logDiagnostic('services.resonance', e),
+      ),
+    );
   }
 
   /// Wipe All Data. Stops any session, releases the device, deletes the
@@ -179,6 +202,9 @@ class AppServices {
   /// (null if nothing was running). Services are unusable afterwards.
   Future<StopConfirmation?> wipeAll() async {
     final StopConfirmation? confirmation = await core.releaseForWipe();
+    // Music: stop playback, release folder/file grants, delete artwork and the
+    // resume file. The music tables go with the database below.
+    await resonance.wipe();
     await dispose();
     for (final String suffix in <String>['', '-wal', '-shm', '-journal']) {
       final File f = File('$databasePath$suffix');
@@ -193,8 +219,14 @@ class AppServices {
     required SystemBridge system,
     required CoreBridge core,
     required DatabaseKeyStore keyStore,
+    ResonanceBridge? resonanceBridge,
   }) async {
     await core.releaseForWipe();
+    try {
+      await (resonanceBridge ?? MethodChannelResonanceBridge()).wipe();
+    } on Object catch (e) {
+      logDiagnostic('services.resetResonance', e);
+    }
     final AppInfo info = await system.appInfo();
     final String path =
         '${info.dataDirectory}${Platform.pathSeparator}$databaseFileName';
@@ -211,6 +243,7 @@ class AppServices {
     await devices.stopDiscovery();
     sessions.dispose();
     updates.dispose();
+    resonance.dispose();
     devices.dispose();
     profiles.dispose();
     settings.dispose();

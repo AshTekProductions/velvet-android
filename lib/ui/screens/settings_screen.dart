@@ -6,6 +6,7 @@ import '../../safety/safety_limits.dart';
 import '../components/panels.dart';
 import '../components/velvet_icon.dart';
 import '../components/velvet_page.dart';
+import '../resonance/audio_settings_screen.dart';
 import 'about_screen.dart';
 import 'backup_screen.dart';
 import 'connectivity_screen.dart';
@@ -30,6 +31,7 @@ class SettingsScreen extends StatelessWidget {
         services.settings,
         services.profiles,
         services.updates,
+        services.resonance,
       ]),
       builder: (BuildContext context, _) {
         final SafetyLimits limits = services.settings.safety;
@@ -49,6 +51,14 @@ class SettingsScreen extends StatelessWidget {
               description:
                   'Using ${services.profiles.active.name}. Optional, all on this phone',
               onTap: () => open(const ProfilesScreen()),
+            ),
+            SettingsRow(
+              icon: VelvetIcons.music,
+              title: 'Resonance music',
+              description: services.resonance.enabled
+                  ? 'Equaliser, visualiser, library sources'
+                  : 'Hidden from navigation. Tap to show or adjust',
+              onTap: () => open(const AudioSettingsScreen()),
             ),
             SettingsRow(
               icon: VelvetIcons.moon,

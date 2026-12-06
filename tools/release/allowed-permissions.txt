@@ -13,3 +13,4 @@ android.permission.USE_FINGERPRINT
 android.permission.INTERNET
 android.permission.REQUEST_INSTALL_PACKAGES
 app.velvet.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK

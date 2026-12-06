@@ -7,6 +7,7 @@
     <string name="channel_aftercare">Aftercare</string>
     <string name="channel_aftercare_description">Gentle messages when a session ends automatically.</string>
     <string name="channel_reminders">Gentle reminders</string>
+    <string name="channel_music">Resonance music</string>
     <string name="channel_reminders_description">Optional break reminders during a session.</string>
 
     <string name="session_title">Velvet</string>

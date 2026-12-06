@@ -86,6 +86,10 @@ class LicencesScreen extends StatelessWidget {
       'Buttplug.io (Lovense protocol data and behaviour)',
       'assets/licences/BSD-3-Buttplug.txt',
     ),
+    (
+      'AndroidX Media3 and Guava (music playback)',
+      'assets/licences/Apache-2.0-Media3.txt',
+    ),
   ];
 
   @override

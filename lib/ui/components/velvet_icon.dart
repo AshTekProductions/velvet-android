@@ -48,7 +48,23 @@ enum VelvetIcons {
   copy,
   edit,
   globe,
-  refresh;
+  refresh,
+  pause,
+  next,
+  previous,
+  repeat,
+  repeatOne,
+  queue,
+  volume,
+  silent,
+  search,
+  folder,
+  music,
+  playlist,
+  album,
+  sort,
+  equaliser,
+  wave;
 
   String get asset {
     final String snake = name.replaceAllMapped(

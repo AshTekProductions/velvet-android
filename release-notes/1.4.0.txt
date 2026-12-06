@@ -1,0 +1,13 @@
+Velvet 1.4.0 (beta): Resonance
+
+New: Resonance, a music player for music already on your phone.
+
+- Add a music folder or individual tracks with Android's file picker. Velvet reads the files where they are: nothing is copied, uploaded or streamed, and it asks for no storage-wide permission. MP3, FLAC, WAV, AAC, M4A, Ogg Vorbis and Opus.
+- Library with search, sorting and filters, albums, artists, favourites, recently played, playlists and a queue you can rearrange. Tags and cover art are read from the files. Moved, deleted or damaged files are marked in the library and skipped during playback, never silently dropped.
+- Playback continues in the background and with the screen locked, with notification, lock-screen and Bluetooth headphone controls. It pauses for calls and when headphones are unplugged. Resonance has its own volume and a six-band equaliser.
+- As music plays, Resonance analyses its energy, bass, dynamics, percussive hits and tempo, and shows them as a visualiser (halo, spectrum, waveform or bass/mid/treble). These are estimates from the sound alone: "low hit", "snare-like" and "cymbal-like" describe where a hit sits in the spectrum, not which instrument played it, and tempo can read double or half on some music.
+- Silent Resonance mutes the music without pausing it, so analysis and position carry on. Your phone's media volume is never changed. The microphone is never used.
+- Music is independent of device sessions. It never starts, resumes or stops a session, and Pineapples always comes first. During a session, compact music controls appear at the end of the session details, never near Pineapples.
+- You can hide the Resonance tab in Settings > Resonance music. Removing the music library, or Wipe All Data, also gives up Velvet's access to your music folders. Your music files are never touched. The music library is not included in backups because it points to files on this phone.
+
+This is a beta. No device has been tested on physical hardware yet. Always be ready to switch your device off by hand. Your profiles, preferences, history and settings are kept.
