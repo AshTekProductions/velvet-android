@@ -83,7 +83,7 @@ class LicencesScreen extends StatelessWidget {
     ('Cormorant Garamond', 'assets/licences/OFL-CormorantGaramond.txt'),
     ('Manrope', 'assets/licences/OFL-Manrope.txt'),
     (
-      'Buttplug.io device configuration (Lovense protocol data)',
+      'Buttplug.io (Lovense protocol data and behaviour)',
       'assets/licences/BSD-3-Buttplug.txt',
     ),
   ];

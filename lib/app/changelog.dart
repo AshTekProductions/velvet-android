@@ -20,6 +20,25 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.3.2',
+    versionCode: 8,
+    changes: <String>[
+      'Beta build for testing with real devices. It has not yet been '
+          'confirmed to work with a physical device.',
+      'Some devices may not answer motor commands with "OK". If a device has '
+          'never answered one but still answers Velvet\'s check, Velvet keeps '
+          'driving it. It checks the device every second and ends the session '
+          'if two checks in a row go unanswered. Stops are sent twice and shown '
+          'as sent, not confirmed.',
+      'A device that has answered before and then goes quiet still ends the '
+          'session at once.',
+      'The Connection report now covers sessions too: motor commands, replies, '
+          'stops and faults.',
+      'No model has been tested on physical hardware yet. Always be ready to '
+          'switch your device off by hand.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.3.1',
     versionCode: 7,
     changes: <String>[

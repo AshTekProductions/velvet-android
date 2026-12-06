@@ -1,0 +1,16 @@
+{
+  "format": "velvet-release-manifest",
+  "formatVersion": 1,
+  "packageName": "app.velvet",
+  "versionName": "1.3.2",
+  "versionCode": 8,
+  "minSdk": 30,
+  "apk": {
+    "name": "Velvet_v1.3.2.apk",
+    "size": 62282487,
+    "sha256": "ce0b01b920341544289fafd4e2f16ec15550b313218a3125fa712c9cc2c0b033"
+  },
+  "signingCertSha256": "1b1024ca779cde1ae87dddcf1b94f1aa44e43cca217333b4106f42c57396d460",
+  "releaseNotes": "Velvet 1.3.2 (beta)\n\nThis is a beta build for testing on real hardware. It has not yet been confirmed to work with a physical device.\n\n- Lovense Edge 2 and other models: some devices may not answer motor commands with \"OK\". Velvet used to end the session after 1 second without an \"OK\", before the motors had a chance to run. Now, if a device has never answered a motor command but still answers Velvet's check, Velvet keeps driving it. It checks the device every second and ends the session if two checks in a row go unanswered. Stops are sent twice and shown as sent, not confirmed.\n- A device that has answered before and then goes quiet still ends the session at once, as before.\n- The Connection report now covers sessions: the first motor commands and every reply, each stop and its result, and any fault. The start and end of a session are never cut off.\n- Developer diagnostics shows whether the connected device answers motor commands.\n- No model has been tested on physical hardware yet. Always be ready to switch your device off by hand. Your profiles, preferences, history and settings are kept.",
+  "publishedAt": "2026-12-06"
+}

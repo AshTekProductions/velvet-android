@@ -57,7 +57,7 @@ The models supported in 1.1.1 are unchanged: Ambi `L`, Domi `W`, Osci `O`, Missi
   - One `Mply:A:B:0;` packet sets each vibrator to its own level and keeps finger motion at 0. Both vibrators are written together because the packet always carries both.
   - Stop is `Mply:0:0:0;`.
   - Old firmware is refused rather than guessed at.
-- **Edge 2, Hush 2 and Lush 2:** controlled through their family's identifier. Any revision-specific differences (for example in acknowledgements) are unknown until tested.
+- **Edge 2, Hush 2 and Lush 2:** controlled through their family's identifier. Any revision-specific differences (for example in acknowledgements) are unknown until tested. A reported Edge 2 identified and connected under 1.3.1 but its sessions ended with unconfirmed stops; the likely cause is that it does not answer motor commands with `OK;` (unconfirmed; see Acknowledgements).
 
 ### Physical tests required for each model before "Hardware validated"
 1. It's discovered and identified as the expected model (the identifier appears in Supported devices).
@@ -93,7 +93,7 @@ Labels are neutral ("Motor 1", "Motor 2"). `ActuatorChannel.placement` (where a 
 
 **Stops** never pass through steps 1–3: `SessionRuntime.stop` revokes the session token and discards the shaper, and the pipeline drops queued output and queries, preempts the in-flight write as soon as the radio allows, and sends a stop to every motor (`Vibrate1:0;` and `Vibrate2:0;`, each retried, or `Mply:0:0:0;`).
 
-**Partial failures.** If any motor's write fails or goes unacknowledged during a session, that motor's state is unknown, so the pipeline refuses further output, the session ends with `DEVICE_ERROR`, and every motor is told to stop. The stop is reported **acknowledged** only if every motor acknowledged. A command acknowledgement (`OK;`) shows the device accepted the command; it does **not** prove a motor physically moved or stopped. A changed channel layout mid-session also ends the session. Nothing is ever resumed automatically.
+**Partial failures.** If any motor's write fails or goes unacknowledged during a session, that motor's state is unknown, so the pipeline refuses further output, the session ends with `DEVICE_ERROR`, and every motor is told to stop. The stop is reported **acknowledged** only if every motor acknowledged. A command acknowledgement (`OK;`) shows the device accepted the command; it does **not** prove a motor physically moved or stopped. A changed channel layout mid-session also ends the session. Nothing is ever resumed automatically. A device that has never acknowledged any motor command can instead be learned as write-only (see Acknowledgements below); it must then keep answering a check-in every second.
 
 **Single-motor devices** are a one-channel frame: the same `Vibrate:N;` commands as 1.2.x, per-motor settings are ignored, and nothing about their behaviour changed apart from the optional transition smoothing.
 
@@ -119,6 +119,21 @@ Service and characteristic UUIDs, and model identifiers, come from Buttplug.io's
 - **Replies before the write callback.** A reply that arrives before Android reports its write as complete is kept, then used once the write is confirmed. The next write still waits for the confirmation. Before this, such a reply was dropped. On a device that answers before Android delivers the write callback, every `DeviceType;` would then time out, and every `OK;` would be lost.
 - **Missing terminator.** A reply with no `;` terminator is taken as complete after 150 ms of silence. NUL padding and CR/LF are ignored.
 - **Write type.** Writes use "write without response" when the characteristic offers it, as Buttplug does for every Lovense write. Otherwise they use "write with response".
+
+**Acknowledgements (since the Edge 2 session investigation, December 2026).** Buttplug.io never waits for `OK;` after a motor command (see the upstream comparison below). Velvet still does by default, and learns per connection, from evidence only, whether the device sends it:
+- **Reply mode (default).** Each motor and stop command must be answered `OK;` within 1 s. A device that has answered even one motor or stop command on this connection and then misses one ends the session (`COMMAND_UNACKNOWLEDGED`), exactly as before.
+- **Learning write-only.** Suppose a motor command goes unanswered and *no* motor or stop command has ever been answered on this connection. Output is then held, and the device is asked `DeviceType;`.
+  - If it answers with the model it identified as, it is responsive but does not acknowledge motor commands, so the connection becomes **write-only**.
+  - If it does not answer, answers as another model, or an `OK;` turns up late, the session ends as before.
+- **Write-only mode.**
+  - A motor or stop command counts as *sent* once Android confirms the write. It is never counted as *acknowledged*.
+  - Each stop command is written twice, and a stop is reported as **command sent**, never **acknowledged**.
+  - During a session the device must answer `DeviceType;` every second, like Buttplug's Lovense keepalive. Two missed answers in a row end the session (`DEVICE_UNRESPONSIVE`), within about 2 s.
+  - An `OK;` arriving during a session means the device does acknowledge, just slowly. That ends the session and returns the connection to reply mode for good.
+  - Link loss is still detected by Android, as before.
+- Developer diagnostics shows the mode, commands sent without acknowledgement, and missed check-ins.
+
+None of this proves a motor physically moved or stopped. Write-only mode is untested on physical hardware.
 
 None of these fixes is confirmed on physical hardware yet.
 
@@ -153,7 +168,7 @@ The report shows a plain-text record of the latest attempt:
 
 It is held in memory only, and is not written to disk or sent anywhere. The person can copy it.
 
-The device address is never included. Long hexadecimal runs in replies (the serial number in the `DeviceType` reply) and anything shaped like a Bluetooth address are replaced before they are stored. Once a device is ready, routine motor commands and their `OK;` replies are counted rather than logged. The log is capped at 250 events.
+The device address is never included. Long hexadecimal runs in replies (the serial number in the `DeviceType` reply) and anything shaped like a Bluetooth address are replaced before they are stored. Once a device is ready, motor commands, write callbacks and replies are logged in full for the first 40 commands of each session and the 20 after a stop or fault begins, and counted otherwise. The report also shows the acknowledgement mode, each stop result and any output fault. The log keeps the first 150 events (connection and identification) and the most recent 250, so the end of a session is never lost.
 
 ## Evaluation of Buttplug.io
 
@@ -167,6 +182,34 @@ The device address is never included. Long hexadecimal runs in replies (the seri
 | Safety mechanisms | Generic `StopDeviceCmd`. Nothing device-specific beyond the protocol. |
 
 **Decision:** Velvet does not embed the library. It implements the small Lovense subset natively in Kotlin on Android's GATT API, and uses Buttplug's *device configuration data* as the verified source for UUIDs and model codes. Behaviour follows Buttplug's own implementation: write commands, read replies from the RX notification characteristic, and retry identification.
+
+### Upstream comparison for the Edge 2 (December 2026)
+
+Examined:
+- `buttplugio/buttplug` at `179b0d9` (2026-10-03);
+- `intiface/intiface-central` at `5413bf0` (2026-10-05);
+- `buttplugio/stpihkal` at `195bdcd` (2023, archived);
+- the Lovense page on buttplug.io/stpihkal.
+
+Files read in Buttplug:
+- `crates/buttplug_server/src/device/protocol_impl/lovense/mod.rs` and `lovense_dual_actuator.rs`;
+- `crates/buttplug_server/src/device/device_task.rs`;
+- `crates/buttplug_server_hwmgr_btleplug/src/btleplug_hardware.rs`;
+- `crates/buttplug_server_device_config/device-config/protocols/lovense.yml`;
+- `crates/buttplug_tests/.../test_lovense_edge.yaml`.
+
+| Aspect | Buttplug | Velvet | Same? |
+|---|---|---|---|
+| Edge identifier | `P`; no separate Edge 2 entry (Edge 2 reports `P`) | `P` | Yes |
+| Motor commands | `Vibrate1:N;`, `Vibrate2:N;` (0–20), one write per motor | Same bytes | Yes |
+| Stop | `Vibrate1:0;` and `Vibrate2:0;` | Same, each retried | Yes |
+| Write type | Without response for every Lovense write. Write-with-response for identification was tried and reverted the next day (`5325f52a`, 2023-11-04) | Without response when offered (since 1.3.1) | Yes |
+| Identification | Subscribe, write `DeviceType;`, accept the first notification, 500 ms × 5 retries, then fall back to the advertised name | Same retries. No name fallback, because an unidentified device is never commanded | Deliberately stricter |
+| `OK;` after motor commands | **Never read.** Writes are fire-and-forget; no handler waits for a reply | Required within 1 s; now learned per connection (see Acknowledgements) | **Was the discrepancy** |
+| Keepalive | `DeviceType;` repeated every 5 s, only when the platform requires keepalive (iOS) | `DeviceType;` every 1 s in write-only mode, as a liveness check | Adapted |
+| Battery | `Battery;` with a 500 ms timeout; some devices treat it as a subscription (issue #865) | Same query; unsolicited battery replies are accepted | Yes |
+
+The protocol page documents `OK;` as the reply to motor commands, and `ERR;` on error. Upstream code doesn't depend on either, and upstream issues contain no Edge 2 compatibility reports (searched December 2026). Nothing has been copied from Intiface Central, which is GPL-3.0/commercial. Buttplug is BSD-3-Clause: its licence ships under About › Licences, and the files that follow its behaviour say so.
 
 ## Adding a device adapter
 

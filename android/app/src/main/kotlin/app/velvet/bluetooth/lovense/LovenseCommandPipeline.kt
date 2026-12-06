@@ -14,6 +14,25 @@ fun interface LovenseTransport {
 enum class LovenseQuery { DEVICE_TYPE, BATTERY }
 
 /**
+ * How motor and stop commands are confirmed on one connection.
+ *
+ * [REPLY]: the device answers each with "OK;" (the documented behaviour), and
+ * a missing "OK;" is a fault.
+ *
+ * [WRITE_ONLY]: learned from evidence only. A motor command went unanswered,
+ * no motor or stop command had ever been answered on this connection, yet the
+ * device still answered "DeviceType;" with its own model. The device is
+ * responsive but does not acknowledge motor commands, as Buttplug.io assumes
+ * for every Lovense device (it never waits for "OK;"). Commands then count as
+ * sent once Android confirms the write, never as acknowledged; the device is
+ * checked on every [LovenseCommandPipeline.HEARTBEAT_INTERVAL_MS] with
+ * "DeviceType;" (as Buttplug.io's Lovense keepalive does), and missing
+ * [LovenseCommandPipeline.MAX_HEARTBEAT_MISSES] answers in a row ends the
+ * session.
+ */
+enum class AckMode { REPLY, WRITE_ONLY }
+
+/**
  * The one place where Velvet schedules Lovense commands, correlates replies
  * and recovers from errors. Android allows one outstanding GATT operation, and
  * Lovense answers every command with an unlabelled "OK;", so commands are
@@ -34,7 +53,10 @@ enum class LovenseQuery { DEVICE_TYPE, BATTERY }
  *  - During a session, any output write that cannot be started, fails, or is
  *    not acknowledged in time is an output fault: output is refused from then
  *    on and [onOutputFault] is called once, so the session ends and stops
- *    every motor. Nothing is retried silently.
+ *    every motor. Nothing is retried silently. The one exception is learned
+ *    from evidence and never weakens a device that does acknowledge: see
+ *    [AckMode.WRITE_ONLY], in which a device that stops answering check-ins
+ *    is an output fault instead.
  *  - Output is gated by a session token; stop revokes it, so a stale frame can
  *    never be written after a stop.
  *  - Queues are bounded and every operation completes within a bounded time.
@@ -48,6 +70,8 @@ class LovenseCommandPipeline(
     private val onOutputFault: (String) -> Unit = {},
     /** Plain-text protocol events for the local connection report. Never user data. */
     private val trace: (String) -> Unit = {},
+    /** Told once if this connection switches to [AckMode.WRITE_ONLY]. */
+    private val onAckModeChanged: (AckMode) -> Unit = {},
 ) {
     private enum class Kind { LEVEL, QUERY, STOP }
 
@@ -82,6 +106,25 @@ class LovenseCommandPipeline(
 
     /** Channels the identified model has, or 0 before identification. */
     val channelCount: Int get() = confirmed.size
+
+    /**
+     * Model code the device identified as ("P" for Edge). Liveness checks in
+     * [AckMode.WRITE_ONLY] must be answered with this same code.
+     */
+    var expectedDeviceType: String? = null
+
+    /** How motor commands are confirmed on this connection. See [AckMode]. */
+    var ackMode: AckMode = AckMode.REPLY
+        private set
+
+    /** Motor and stop commands answered with "OK;" on this connection. */
+    private var motorAcks = 0L
+    private var deliveredWithoutReply = 0L
+    private var probing = false
+    private var lateOkDuringProbe = false
+    private var heartbeat: Cancellable? = null
+    private var heartbeatMisses = 0
+    private var heartbeatFailures = 0L
 
     private var acceptedToken = NO_TOKEN
     private var wanted: IntArray? = null
@@ -132,6 +175,12 @@ class LovenseCommandPipeline(
         queueDepth = queries.size + (if (wanted != null) 1 else 0) + (if (inFlight != null) 1 else 0) +
             (if (stopRequested) stopWrites.size - stopPart else 0),
         outputFaulted = faulted,
+        acknowledgementMode = when (ackMode) {
+            AckMode.REPLY -> LinkDiagnostics.ACK_REPLY
+            AckMode.WRITE_ONLY -> LinkDiagnostics.ACK_WRITE_ONLY
+        },
+        sentWithoutAcknowledgement = deliveredWithoutReply,
+        missedCheckIns = heartbeatFailures,
     )
 
     private fun noteAck(current: InFlight) {
@@ -158,8 +207,10 @@ class LovenseCommandPipeline(
         acceptedToken = token
         unansweredOk = 0
         faulted = false
+        heartbeatMisses = 0
         // The device may have been changed since we last knew; send the first frame in full.
         confirmed.fill(UNKNOWN)
+        scheduleHeartbeat()
     }
 
     /** Request one step per channel. */
@@ -192,6 +243,7 @@ class LovenseCommandPipeline(
     fun stop(onComplete: (StopConfirmation) -> Unit) {
         acceptedToken = NO_TOKEN
         wanted = null
+        cancelHeartbeat()
         val scheme = outputScheme
         if (closed || scheme == null) {
             // Never send speculative commands to an unidentified device.
@@ -239,6 +291,10 @@ class LovenseCommandPipeline(
         val early = current.earlyReply
         if (early != null) {
             accept(current, early)
+            return
+        }
+        if (ackMode == AckMode.WRITE_ONLY && current.kind != Kind.QUERY) {
+            completeWithoutReply(current)
             return
         }
         if (stopRequested && current.kind != Kind.STOP) {
@@ -290,6 +346,7 @@ class LovenseCommandPipeline(
     fun close() {
         if (closed) return
         closed = true
+        cancelHeartbeat()
         rxFlush?.cancel()
         rxFlush = null
         acceptedToken = NO_TOKEN
@@ -303,10 +360,24 @@ class LovenseCommandPipeline(
 
     private fun onLine(line: String) {
         val current = inFlight
+        if (ackMode == AckMode.WRITE_ONLY && LovenseProtocol.isOk(line) && acceptedToken != NO_TOKEN && !faulted) {
+            // Write-only was learned because no "OK" came; one arriving now means
+            // the device does acknowledge, just too slowly. That has always been
+            // a fault, and the learned exception must not hide it.
+            trace("An \"OK\" arrived on a connection learned as not acknowledging: the device acknowledges too slowly")
+            // The device does reply: wait for "OK" again from now on, and never relearn.
+            ackMode = AckMode.REPLY
+            motorAcks++
+            cancelHeartbeat()
+            onAckModeChanged(AckMode.REPLY)
+            fault(FAULT_UNACKNOWLEDGED, channels = null)
+            return
+        }
         if (LovenseProtocol.isOk(line) && unansweredOk > 0 && current?.kind != Kind.LEVEL) {
             // A late reply to an earlier command. Never let it count as a stop
             // acknowledgement: being conservative here only ever under-reports.
             unansweredOk--
+            if (probing) lateOkDuringProbe = true
             trace("Late \"OK\" from an earlier command ignored")
             return
         }
@@ -332,6 +403,7 @@ class LovenseCommandPipeline(
         current.timeout?.cancel()
         inFlight = null
         noteAck(current)
+        if (current.kind != Kind.QUERY) motorAcks++
         when (current.kind) {
             Kind.STOP -> {
                 stopAcked[current.part] = true
@@ -375,23 +447,154 @@ class LovenseCommandPipeline(
             Kind.QUERY -> completeActiveQuery(null)
             Kind.LEVEL -> {
                 if (current.writeDone) noteUnansweredOk()
-                fault(if (current.writeDone) FAULT_UNACKNOWLEDGED else FAULT_WRITE_FAILED, current)
+                when {
+                    !current.writeDone -> fault(FAULT_WRITE_FAILED, current)
+                    canLearnWriteOnly() -> startProbe(current)
+                    else -> fault(FAULT_UNACKNOWLEDGED, current)
+                }
             }
         }
         pump()
     }
 
     /**
-     * An output write was not delivered or not acknowledged. The channels it
-     * covered are now unknown, output is refused until the next session, and
-     * the owner is told once so it can end the session and stop every motor.
+     * A write the device is not expected to answer ([AckMode.WRITE_ONLY]) was
+     * confirmed by Android: it counts as sent, never as acknowledged. Each
+     * stop part is written twice, as a missing "OK;" can't prompt a retry.
      */
-    private fun fault(code: String, current: InFlight) {
+    private fun completeWithoutReply(current: InFlight) {
+        current.timeout?.cancel()
+        inFlight = null
+        deliveredWithoutReply++
+        val w = current.write!!
+        w.channels.forEachIndexed { i, ch -> confirmed[ch] = w.values[i] }
+        if (current.kind == Kind.STOP) {
+            retryOrAdvanceStop()
+        } else {
+            pump()
+        }
+    }
+
+    /**
+     * Whether a missing "OK;" may be investigated instead of ending the
+     * session at once: only while the connection's behaviour is still
+     * unknown, i.e. the device has never acknowledged a motor or stop
+     * command. A device that has acknowledged and then falls silent is
+     * always a fault.
+     */
+    private fun canLearnWriteOnly(): Boolean =
+        ackMode == AckMode.REPLY && motorAcks == 0L && !probing && !faulted && acceptedToken != NO_TOKEN
+
+    /**
+     * Holds output and asks the device "DeviceType;". See [AckMode.WRITE_ONLY].
+     * Bounded: the check is a normal query with its own timeout.
+     */
+    private fun startProbe(current: InFlight) {
+        probing = true
+        lateOkDuringProbe = false
+        // The unanswered value may or may not have been applied.
         current.write?.channels?.forEach { confirmed[it] = UNKNOWN }
+        trace(
+            "${current.label()} \"${current.write?.text}\" got no \"OK\" within $LEVEL_REPLY_TIMEOUT_MS ms, " +
+                "and no motor command has been acknowledged on this connection. Output held; " +
+                "checking whether the device still answers (\"DeviceType;\")",
+        )
+        val token = acceptedToken
+        queries.addFirst(PendingQuery(LovenseQuery.DEVICE_TYPE) { reply -> onProbeResult(token, current, reply) })
+    }
+
+    private fun onProbeResult(token: Long, unanswered: InFlight, reply: String?) {
+        probing = false
+        if (closed || stopRequested || token != acceptedToken) return
+        val type = reply?.let(LovenseProtocol::parseDeviceType)
+        val expected = expectedDeviceType
+        when {
+            lateOkDuringProbe -> {
+                trace("The \"OK\" arrived after the ${LEVEL_REPLY_TIMEOUT_MS} ms limit: the device does acknowledge, too slowly")
+                fault(FAULT_UNACKNOWLEDGED, unanswered)
+            }
+            type == null -> {
+                trace("The device did not answer the check either")
+                fault(FAULT_UNACKNOWLEDGED, unanswered)
+            }
+            expected != null && type.identifier != expected -> {
+                trace("The check was answered with model \"${type.identifier}\", expected \"$expected\"")
+                fault(FAULT_UNACKNOWLEDGED, unanswered)
+            }
+            else -> {
+                ackMode = AckMode.WRITE_ONLY
+                trace(
+                    "The device answered the check (\"${type.identifier}\") but does not acknowledge motor commands. " +
+                        "From now on on this connection: motor and stop commands count as sent (never as acknowledged) " +
+                        "once Android confirms the write, stops are written twice, and the device must answer a " +
+                        "check-in every $HEARTBEAT_INTERVAL_MS ms or the session ends",
+                )
+                onAckModeChanged(AckMode.WRITE_ONLY)
+                scheduleHeartbeat()
+            }
+        }
+        pump()
+    }
+
+    private fun scheduleHeartbeat() {
+        cancelHeartbeat()
+        if (ackMode != AckMode.WRITE_ONLY || closed || faulted || acceptedToken == NO_TOKEN) return
+        val token = acceptedToken
+        heartbeat = scheduler.postDelayed(HEARTBEAT_INTERVAL_MS) { checkIn(token) }
+    }
+
+    private fun cancelHeartbeat() {
+        heartbeat?.cancel()
+        heartbeat = null
+    }
+
+    /** One liveness check in [AckMode.WRITE_ONLY]; repeated at once after a miss. */
+    private fun checkIn(token: Long) {
+        heartbeat = null
+        if (closed || stopRequested || faulted || token != acceptedToken) return
+        if (queries.size >= MAX_QUEUED_QUERIES) {
+            scheduleHeartbeat()
+            return
+        }
+        queries.addLast(
+            PendingQuery(LovenseQuery.DEVICE_TYPE) { reply ->
+                if (closed || stopRequested || token != acceptedToken) return@PendingQuery
+                val type = reply?.let(LovenseProtocol::parseDeviceType)
+                val expected = expectedDeviceType
+                if (type != null && (expected == null || type.identifier == expected)) {
+                    heartbeatMisses = 0
+                    scheduleHeartbeat()
+                } else {
+                    heartbeatMisses++
+                    heartbeatFailures++
+                    trace("Check-in not answered ($heartbeatMisses of $MAX_HEARTBEAT_MISSES)")
+                    if (heartbeatMisses >= MAX_HEARTBEAT_MISSES) {
+                        trace("The device stopped answering check-ins; ending the session")
+                        fault(FAULT_UNRESPONSIVE, channels = null)
+                    } else {
+                        checkIn(token)
+                    }
+                }
+            },
+        )
+        pump()
+    }
+
+    private fun fault(code: String, current: InFlight) = fault(code, current.write?.channels)
+
+    /**
+     * An output write was not delivered or not acknowledged, or the device
+     * stopped answering. The channels concerned are now unknown, output is
+     * refused until the next session, and the owner is told once so it can
+     * end the session and stop every motor.
+     */
+    private fun fault(code: String, channels: IntArray?) {
+        (channels ?: confirmed.indices.toList().toIntArray()).forEach { confirmed[it] = UNKNOWN }
         wanted = null
         if (faulted || acceptedToken == NO_TOKEN) return
         faulted = true
         acceptedToken = NO_TOKEN
+        cancelHeartbeat()
         onOutputFault(code)
     }
 
@@ -408,8 +611,9 @@ class LovenseCommandPipeline(
             return
         }
         // Let a waiting query through between output writes, so a busy pattern
-        // can never starve battery reads.
-        if (!(lastWasLevel && queries.isNotEmpty())) {
+        // can never starve battery reads. While checking an unanswered motor
+        // command, output is held entirely.
+        if (!probing && !(lastWasLevel && queries.isNotEmpty())) {
             val scheme = outputScheme
             val want = wanted
             if (want != null && scheme != null) {
@@ -537,7 +741,17 @@ class LovenseCommandPipeline(
         const val RX_IDLE_FLUSH_MS = 150L
         const val MAX_UNANSWERED_TRACKED = 3
 
+        /**
+         * In [AckMode.WRITE_ONLY], how often the device must answer
+         * "DeviceType;" during a session. With [QUERY_REPLY_TIMEOUT_MS] and
+         * [MAX_HEARTBEAT_MISSES], an unresponsive device ends the session
+         * within about 2 seconds.
+         */
+        const val HEARTBEAT_INTERVAL_MS = 1_000L
+        const val MAX_HEARTBEAT_MISSES = 2
+
         const val FAULT_UNACKNOWLEDGED = "COMMAND_UNACKNOWLEDGED"
         const val FAULT_WRITE_FAILED = "COMMAND_WRITE_FAILED"
+        const val FAULT_UNRESPONSIVE = "DEVICE_UNRESPONSIVE"
     }
 }

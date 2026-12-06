@@ -286,6 +286,39 @@ class MultiActuatorSessionTest {
         assertEquals(0, device.levels()[0])
     }
 
+    @Test fun `an Edge that never answers OK runs a full session, and its stop is reported as sent, not acknowledged`() {
+        connect(edge)
+        device.repliesOk = false
+        start()
+        scheduler.advanceBy(60_000)
+        assertTrue("session still running", runtime.isActive)
+        assertTrue(device.outputFaults.isEmpty())
+        assertTrue("both motors were driven", (0..1).all { m -> device.timeline.any { it.motor == m && it.level > 0 } })
+        // Checked every second while running.
+        val checks = device.received.count { it.second == "DeviceType;" && it.first > 2_000 }
+        assertTrue("check-ins: $checks", checks in 50..62)
+        runtime.stop(StopReason.EMERGENCY_STOP)
+        scheduler.advanceBy(2_000)
+        val record = finished.single()
+        assertEquals(StopReason.EMERGENCY_STOP, record.stopReason)
+        assertEquals(StopConfirmation.COMMAND_SENT, record.stopConfirmation)
+        assertEquals(listOf(0, 0), device.levels())
+    }
+
+    @Test fun `an Edge that never answers OK and then stops answering ends the session and is told to stop`() {
+        connect(edge)
+        device.repliesOk = false
+        start()
+        scheduler.advanceBy(30_000)
+        device.answersQueries = false
+        scheduler.advanceBy(3_000)
+        val record = finished.single()
+        assertEquals(StopReason.DEVICE_ERROR, record.stopReason)
+        assertNotEquals(StopConfirmation.ACKNOWLEDGED, record.stopConfirmation)
+        assertEquals(listOf(LovenseCommandPipeline.FAULT_UNRESPONSIVE), device.outputFaults)
+        assertEquals(listOf(0, 0), device.levels())
+    }
+
     @Test fun `a refused write ends the session`() {
         connect(edge)
         start()

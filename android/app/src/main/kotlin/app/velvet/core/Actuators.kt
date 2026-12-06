@@ -71,4 +71,15 @@ data class LinkDiagnostics(
     /** Work waiting or in flight right now. */
     val queueDepth: Int,
     val outputFaulted: Boolean,
-)
+    /** [ACK_REPLY] or [ACK_WRITE_ONLY]: how motor commands are confirmed on this connection. */
+    val acknowledgementMode: String = ACK_REPLY,
+    /** Motor and stop commands counted as sent without an acknowledgement (write-only devices). */
+    val sentWithoutAcknowledgement: Long = 0,
+    /** Liveness check-ins the device did not answer (write-only devices). */
+    val missedCheckIns: Long = 0,
+) {
+    companion object {
+        const val ACK_REPLY = "reply"
+        const val ACK_WRITE_ONLY = "write_only"
+    }
+}

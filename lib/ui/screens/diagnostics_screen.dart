@@ -201,6 +201,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen>
   static List<(String, String)> _link(Object? raw) {
     if (raw is! Map) return const <(String, String)>[('Link', 'Not connected')];
     return <(String, String)>[
+      ('Acknowledgements', _ackMode(raw['acknowledgementMode'])),
       ('Latency (last)', _ms(raw['lastAckLatencyMs'])),
       ('Latency (average)', _ms(raw['averageAckLatencyMs'])),
       ('Latency (worst)', _ms(raw['maxAckLatencyMs'])),
@@ -209,9 +210,20 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen>
       ('Acknowledgement failures', _text(raw['acknowledgementFailures'])),
       ('Write failures', _text(raw['writeFailures'])),
       ('Superseded frames', _text(raw['supersededFrames'])),
+      (
+        'Sent without acknowledgement',
+        _text(raw['sentWithoutAcknowledgement']),
+      ),
+      ('Missed check-ins', _text(raw['missedCheckIns'])),
       ('Output fault', _yesNo(raw['outputFaulted'])),
     ];
   }
+
+  static String _ackMode(Object? v) => switch (v) {
+    'reply' => 'Device replies “OK”',
+    'write_only' => 'Device does not reply; checked every second',
+    _ => '—',
+  };
 }
 
 class _Section extends StatelessWidget {

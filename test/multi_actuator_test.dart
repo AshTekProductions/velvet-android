@@ -431,6 +431,9 @@ void main() {
           'supersededFrames': 3,
           'queueDepth': 1,
           'outputFaulted': false,
+          'acknowledgementMode': 'write_only',
+          'sentWithoutAcknowledgement': 57,
+          'missedCheckIns': 2,
         },
         'sessionPhase': 'STOPPED',
         'lastStopReason': 'DEVICE_ERROR',
@@ -446,6 +449,12 @@ void main() {
       expect(find.text('Lovense Edge (“P”)'), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
       expect(find.text('42 ms'), findsOneWidget);
+      expect(
+        find.text('Device does not reply; checked every second'),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(find.text('Missed check-ins'), 200);
+      expect(find.text('57'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('DEVICE_ERROR'), 200);
       expect(find.text('COMMAND_SENT'), findsOneWidget);
       // No address is ever shown.

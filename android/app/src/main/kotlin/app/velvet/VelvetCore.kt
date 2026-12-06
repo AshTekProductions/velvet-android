@@ -167,6 +167,9 @@ class VelvetCore private constructor(private val app: Context) {
                         "supersededFrames" to it.supersededFrames,
                         "queueDepth" to it.queueDepth,
                         "outputFaulted" to it.outputFaulted,
+                        "acknowledgementMode" to it.acknowledgementMode,
+                        "sentWithoutAcknowledgement" to it.sentWithoutAcknowledgement,
+                        "missedCheckIns" to it.missedCheckIns,
                     )
                 },
                 "lastDeviceError" to device.error,

@@ -41,6 +41,15 @@ class SimulatedLovenseDevice(
     /** Motor indexes (0-based) whose commands get no "OK;". */
     val silentMotors = mutableSetOf<Int>()
 
+    /**
+     * False for a device that answers queries but never answers motor or
+     * stop commands with "OK;" at all.
+     */
+    var repliesOk = true
+
+    /** False once the device stops answering queries ("DeviceType;", "Battery;"). */
+    var answersQueries = true
+
     /** Motor indexes whose writes the radio refuses to start. */
     val refusedMotors = mutableSetOf<Int>()
 
@@ -78,7 +87,10 @@ class SimulatedLovenseDevice(
             outputFaults += code
             listener?.onOutputFault(code)
         },
-    ).also { it.outputScheme = model.scheme }
+    ).also {
+        it.outputScheme = model.scheme
+        it.expectedDeviceType = model.identifier
+    }
 
     override fun connect() = Unit
 
@@ -138,9 +150,10 @@ class SimulatedLovenseDevice(
             if (!linkUp) return@postDelayed
             apply(text)
             pipeline.onWriteComplete(true)
-            if (!silent) {
+            val reply = reply(text)
+            if (!silent && reply != null) {
                 scheduler.postDelayed(ackLatencyMs) {
-                    if (linkUp) pipeline.onNotification(reply(text).toByteArray(Charsets.US_ASCII))
+                    if (linkUp) pipeline.onNotification(reply.toByteArray(Charsets.US_ASCII))
                 }
             }
         }
@@ -178,9 +191,9 @@ class SimulatedLovenseDevice(
         }
     }
 
-    private fun reply(text: String): String = when (text) {
-        "DeviceType;" -> "${model.identifier}:12:AABBCC000001;"
-        "Battery;" -> "80;"
-        else -> "OK;"
+    private fun reply(text: String): String? = when (text) {
+        "DeviceType;" -> if (answersQueries) "${model.identifier}:12:AABBCC000001;" else null
+        "Battery;" -> if (answersQueries) "80;" else null
+        else -> if (repliesOk) "OK;" else null
     }
 }

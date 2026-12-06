@@ -48,7 +48,11 @@ class ConnectionLogTest {
         repeat(ConnectionLog.MAX_EVENTS + 5) { log.event("e$it") }
         val report = log.render(emptyList())
         assertTrue(report.contains("+120 ms  first"))
-        assertTrue(report.contains("(6 later events not recorded)"))
+        // The start is kept, the middle is dropped, and the newest event survives.
+        assertTrue(report.contains("  e${ConnectionLog.HEAD_EVENTS - 2}\n") || report.contains("  e${ConnectionLog.HEAD_EVENTS - 2}\r\n"))
+        assertTrue(report.contains("(6 events omitted here)"))
+        assertTrue(report.contains("  e${ConnectionLog.MAX_EVENTS + 4}"))
+        assertEquals(ConnectionLog.MAX_EVENTS, report.lines().count { it.contains(" ms  ") })
     }
 
     @Test

@@ -29,13 +29,23 @@ class ConnectionLog(private val clock: () -> Long) {
         summary[key] = redact(value)
     }
 
-    /** Appends a timestamped event. Bounded: later events are counted, not kept. */
+    /**
+     * Appends a timestamped event. Bounded: the first [HEAD_EVENTS] (the
+     * connection and identification) are always kept, and after that only the
+     * most recent events, so the end of a session is never lost.
+     */
     fun event(text: String) {
         if (events.size >= MAX_EVENTS) {
+            events.removeAt(HEAD_EVENTS)
             droppedEvents++
-            return
         }
         events += "+${clock() - startedAt} ms  ${redact(text)}"
+    }
+
+    /** Sets a summary line and records it as an event. */
+    fun noteAndEvent(key: String, value: String) {
+        note(key, value)
+        event("$key: $value")
     }
 
     fun finish(code: String, detail: String) {
@@ -57,12 +67,17 @@ class ConnectionLog(private val clock: () -> Long) {
             appendLine()
         }
         appendLine("Events")
-        events.forEach { appendLine("  $it") }
-        if (droppedEvents > 0) appendLine("  ($droppedEvents later events not recorded)")
+        events.forEachIndexed { i, e ->
+            if (i == HEAD_EVENTS && droppedEvents > 0) appendLine("  ($droppedEvents events omitted here)")
+            appendLine("  $e")
+        }
     }
 
     companion object {
-        const val MAX_EVENTS = 250
+        const val MAX_EVENTS = 400
+
+        /** Events from the start of the attempt that are always kept. */
+        const val HEAD_EVENTS = 150
 
         private val ADDRESS = Regex("(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
         private val LONG_HEX = Regex("(?<![0-9A-Za-z-])[0-9A-Fa-f]{8,}(?![0-9A-Za-z-])")

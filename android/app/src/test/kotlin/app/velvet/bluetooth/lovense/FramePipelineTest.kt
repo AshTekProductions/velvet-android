@@ -108,11 +108,17 @@ class FramePipelineTest {
         pipeline.setOutput(1, listOf(5, 5))
         pipeline.onWriteComplete(true) // Vibrate1 written, never answered
         scheduler.advanceBy(LovenseCommandPipeline.LEVEL_REPLY_TIMEOUT_MS)
+        // Nothing has ever been acknowledged, so the device is asked whether it
+        // still answers at all (see AckModePipelineTest). It does not.
+        assertEquals(listOf("Vibrate1:5;", "DeviceType;"), written)
+        assertTrue(faults.isEmpty())
+        pipeline.onWriteComplete(true)
+        scheduler.advanceBy(LovenseCommandPipeline.QUERY_REPLY_TIMEOUT_MS)
         assertEquals(listOf(LovenseCommandPipeline.FAULT_UNACKNOWLEDGED), faults)
         // Output is refused from now on; nothing more is sent.
         pipeline.setOutput(1, listOf(9, 9))
         scheduler.advanceBy(5_000)
-        assertEquals(listOf("Vibrate1:5;"), written)
+        assertEquals(listOf("Vibrate1:5;", "DeviceType;"), written)
         assertEquals(1, faults.size)
         val d = pipeline.diagnostics(7)
         assertTrue(d.outputFaulted)

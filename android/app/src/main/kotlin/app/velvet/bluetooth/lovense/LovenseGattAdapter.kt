@@ -83,6 +83,17 @@ class LovenseGattAdapter(
     /** Writes other than identification and battery requests (motor and stop commands). */
     private var actuatorWrites = 0
 
+    /**
+     * Remaining session events to record in full (every command, write
+     * callback and reply). Refilled when a session starts and when a stop is
+     * requested, so the start and end of each session are always in the report.
+     */
+    private var sessionDetail = 0
+    private var sessions = 0
+    private var okSeen = false
+
+    private fun detailed(): Boolean = linkState != DeviceLinkState.READY || sessionDetail > 0
+
     override val linkDiagnostics: LinkDiagnostics?
         get() = pipeline?.diagnostics(firmware)
 
@@ -127,6 +138,10 @@ class LovenseGattAdapter(
     }
 
     override fun beginSession(token: Long) {
+        sessions++
+        sessionDetail = SESSION_DETAIL_EVENTS
+        val mode = pipeline?.ackMode?.let(::ackModeText) ?: "not connected"
+        log.event("Session $sessions started (acknowledgements: $mode)")
         pipeline?.beginSession(token)
     }
 
@@ -138,10 +153,23 @@ class LovenseGattAdapter(
     override fun stop(onComplete: (StopConfirmation) -> Unit) {
         val p = pipeline
         if (p == null || linkState != DeviceLinkState.READY) {
+            log.event("Stop requested while not connected: nothing could be sent")
             onComplete(StopConfirmation.UNCONFIRMED)
             return
         }
-        p.stop(onComplete)
+        sessionDetail = maxOf(sessionDetail, STOP_DETAIL_EVENTS)
+        log.event("Stop requested")
+        p.stop { confirmation ->
+            val meaning = when (confirmation) {
+                StopConfirmation.ACKNOWLEDGED -> "every stop command was answered \"OK\""
+                StopConfirmation.COMMAND_SENT ->
+                    "every stop command was written, but not every one was answered \"OK\"" +
+                        if (p.ackMode == AckMode.WRITE_ONLY) " (this device does not answer motor commands)" else ""
+                StopConfirmation.UNCONFIRMED -> "not every stop command could be written"
+            }
+            log.noteAndEvent("Last stop", "${confirmation.name}: $meaning")
+            onComplete(confirmation)
+        }
     }
 
     override fun requestBattery() {
@@ -280,11 +308,16 @@ class LovenseGattAdapter(
             onUnsolicitedBattery = { level -> listener?.onBatteryLevel(level) },
             onOutputFault = { code ->
                 lastError = code
-                log.event("Output fault: $code")
+                sessionDetail = maxOf(sessionDetail, STOP_DETAIL_EVENTS)
+                log.noteAndEvent("Output fault", "$code - ${faultText(code)}; the session ends and every motor is told to stop")
                 listener?.onAdapterError(code)
                 listener?.onOutputFault(code)
             },
             trace = { log.event(it) },
+            onAckModeChanged = { mode ->
+                log.noteAndEvent("Acknowledgements", ackModeText(mode))
+                capabilities = capabilities?.copy(acknowledgesCommands = mode == AckMode.REPLY)
+            },
         )
         pipeline = p
         identify(p, attempt = 1)
@@ -345,6 +378,8 @@ class LovenseGattAdapter(
                 firmware = match.firmware
                 descriptor = descriptor.copy(modelCode = type.identifier, modelName = model.name)
                 pipeline?.outputScheme = model.scheme
+                pipeline?.expectedDeviceType = type.identifier
+                log.note("Acknowledgements", "not yet known (learned from the first motor commands)")
                 connectTimeout?.cancel()
                 connectTimeout = null
                 capabilities = DeviceCapabilities(
@@ -397,9 +432,12 @@ class LovenseGattAdapter(
             }.also { if (!it) log.event("TX $kind \"$text\" not started") }
         }
         if (started) {
-            // Once ready, routine motor commands are counted, not logged one by one.
-            if (linkState != DeviceLinkState.READY || kind != "motor/stop command") {
+            // Once ready, routine motor commands are logged around the start and
+            // end of each session (and when something goes wrong), and counted
+            // otherwise, so a long session can't push out what matters.
+            if (kind != "motor/stop command" || detailed()) {
                 log.event("TX $kind \"$text\" (${writeTypeName(writeType)})")
+                if (linkState == DeviceLinkState.READY && kind == "motor/stop command") sessionDetail--
             }
             when (kind) {
                 "identification request" -> identifyRequestsStarted++
@@ -475,7 +513,7 @@ class LovenseGattAdapter(
             if (linkState == DeviceLinkState.IDENTIFYING) {
                 log.event("Write callback: GATT status ${gattStatusName(status)}")
                 if (status == BluetoothGatt.GATT_SUCCESS) identifyWritesConfirmed++
-            } else if (status != BluetoothGatt.GATT_SUCCESS) {
+            } else if (status != BluetoothGatt.GATT_SUCCESS || detailed()) {
                 log.event("Write callback: GATT status ${gattStatusName(status)}")
             }
             pipeline?.onWriteComplete(status == BluetoothGatt.GATT_SUCCESS)
@@ -501,8 +539,12 @@ class LovenseGattAdapter(
     private fun onNotification(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
         if (linkState == DeviceLinkState.IDENTIFYING) identifyNotifications++
         val source = if (characteristic.uuid == rx?.uuid) "" else " on ${characteristic.uuid}"
-        val routineOk = linkState == DeviceLinkState.READY && value.contentEquals(OK_REPLY)
-        if (!routineOk) log.event("RX$source (${value.size} bytes) \"${ConnectionLog.printable(value)}\"")
+        val isOk = value.contentEquals(OK_REPLY)
+        if (isOk && linkState == DeviceLinkState.READY && !okSeen) {
+            okSeen = true
+            log.noteAndEvent("Acknowledgements", "the device answers commands with \"OK\"")
+        }
+        if (!isOk || detailed()) log.event("RX$source (${value.size} bytes) \"${ConnectionLog.printable(value)}\"")
         pipeline?.onNotification(value)
     }
 
@@ -511,6 +553,26 @@ class LovenseGattAdapter(
         private const val CONNECT_TIMEOUT_MS = 20_000L
         private const val IDENTIFY_ATTEMPTS = 5
         private val OK_REPLY = "OK;".toByteArray(Charsets.US_ASCII)
+
+        /** Motor commands recorded in full at the start of each session. */
+        private const val SESSION_DETAIL_EVENTS = 40
+
+        /** Motor commands recorded in full once a stop or fault begins. */
+        private const val STOP_DETAIL_EVENTS = 20
+
+        fun ackModeText(mode: AckMode): String = when (mode) {
+            AckMode.REPLY -> "waiting for \"OK\" after each motor command"
+            AckMode.WRITE_ONLY ->
+                "the device does not answer motor commands; they count as sent, not acknowledged, " +
+                    "and the device must answer a check-in every ${LovenseCommandPipeline.HEARTBEAT_INTERVAL_MS} ms"
+        }
+
+        fun faultText(code: String): String = when (code) {
+            LovenseCommandPipeline.FAULT_UNACKNOWLEDGED -> "a motor command was not answered in time"
+            LovenseCommandPipeline.FAULT_WRITE_FAILED -> "Android could not write a motor command"
+            LovenseCommandPipeline.FAULT_UNRESPONSIVE -> "the device stopped answering check-ins"
+            else -> "unexpected fault"
+        }
 
         private fun shortUuid(uuid: UUID): String {
             val s = uuid.toString()
