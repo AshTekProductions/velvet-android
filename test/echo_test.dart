@@ -493,6 +493,31 @@ void main() {
       }
     }
 
+    testWidgets('the consent explanation can be read again from settings', (
+      WidgetTester tester,
+    ) async {
+      final (AppServices s, _) = await _services();
+      s.echo.giveConsent();
+      await tester.pumpWidget(_app(s, const EchoSettingsScreen()));
+      await tester.pumpAndSettle();
+      final Finder again = find.byKey(
+        const ValueKey<String>('echo-read-consent'),
+      );
+      await tester.scrollUntilVisible(
+        again,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(again);
+      await tester.pumpAndSettle();
+      expect(find.text('About Echo'), findsOneWidget);
+      expect(
+        find.textContaining('can last after you turn Echo off'),
+        findsOneWidget,
+      );
+      expect(find.text('I understand, turn on Echo'), findsNothing);
+    });
+
     testWidgets(
       'consent explains itself and turns Echo on for this profile only',
       (WidgetTester tester) async {
@@ -501,6 +526,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining('Never records'), findsOneWidget);
         expect(find.textContaining('Never plays on its own'), findsOneWidget);
+        expect(
+          find.textContaining('can last after you turn Echo off'),
+          findsOneWidget,
+        );
         final Finder agree = find.text('I understand, turn on Echo');
         await tester.ensureVisible(agree);
         await tester.pumpAndSettle();

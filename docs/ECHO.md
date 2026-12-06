@@ -4,7 +4,7 @@ Echo plays audio recordings the user imports. It is user-controlled: nothing pla
 
 ## Rules
 
-- **Consent, per profile.** Echo is off until the user accepts a plain explanation on the Echo screen. Consent is stored per profile (`echo_profiles.consented_at`). Withdrawing consent stops playback and keeps the recordings. Switching profile stops playback.
+- **Consent, per profile.** Echo is off until the user accepts a plain explanation on the Echo screen. Consent is stored per profile (`echo_profiles.consented_at`). Withdrawing consent stops playback and keeps the recordings. Switching profile stops playback. The explanation also says that associations with a voice can last after Echo is turned off, recordings are deleted or Velvet is uninstalled (1.5.1), and it can be read again from Echo › Voice settings.
 - **Never automatic.** Echo never starts on its own and is never triggered by a session, a pattern, music, a timer or learning. There are no hidden, subliminal or scheduled cues. Playback is always shown: a "Voice playing" strip with a stop button appears on the session screen and the Echo screens, and Home's status summary names the playing clip.
 - **Never records.** There is no microphone permission. Recordings come only from Android's file picker (SAF `OpenDocument`).
 - **Volume never rises by itself.** Previews start at 10% of the recording's level. Echo never changes the phone's media volume. Gain is computed fresh for each clip and never carried upwards.

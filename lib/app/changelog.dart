@@ -20,6 +20,20 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.5.1',
+    versionCode: 11,
+    changes: <String>[
+      'Echo\'s explanation now says plainly that hearing a voice often during '
+          'intimate moments can build an association with it, and that this can '
+          'last after Echo is turned off, recordings are deleted or Velvet is '
+          'uninstalled.',
+      'You can read the explanation again at any time in Echo › Voice settings.',
+      'Still a controlled-validation beta: stopping has been tested only in '
+          'automated tests and on the simulated device, not with a physical '
+          'device. Always be ready to switch your device off by hand.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.5.0',
     versionCode: 10,
     changes: <String>[

@@ -119,6 +119,28 @@ class EchoSettingsScreen extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               VelvetButton(
+                key: const ValueKey<String>('echo-read-consent'),
+                label: 'Read about Echo again',
+                kind: VelvetButtonKind.quiet,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) => VelvetPage(
+                      title: 'About Echo',
+                      children: <Widget>[
+                        EchoConsentPanel(
+                          profileName: AppScope.of(context)
+                              .profiles
+                              .active
+                              .name,
+                          readOnly: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              VelvetButton(
                 label: 'Turn off Echo for this profile',
                 kind: VelvetButtonKind.destructive,
                 onPressed: () async {
