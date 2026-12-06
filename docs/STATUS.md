@@ -1,4 +1,8 @@
-# Implementation status, 2026-12-06 (v1.5.0+10, controlled-validation beta)
+# Implementation status, 2026-12-06 (v1.5.1+11, controlled-validation beta)
+
+## v1.5.1: Echo consent wording
+
+Echo's explanation now warns that associations with a voice can last after Echo is turned off, recordings are deleted or Velvet is uninstalled. This was an agreed Echo requirement that 1.5.0 missed. The explanation can be reread from Echo settings. Tested: `test/echo_test.dart`. Everything below for 1.5.0 still applies.
 
 ## v1.5.0: repair, integration and usability milestone
 

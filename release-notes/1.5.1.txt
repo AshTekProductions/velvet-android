@@ -1,0 +1,8 @@
+Velvet 1.5.1 (beta, controlled validation)
+
+- Echo's explanation now says plainly that hearing a voice often during intimate moments can build an association with it, and that this can last after Echo is turned off, recordings are deleted or Velvet is uninstalled.
+- You can read the explanation again at any time in Echo > Voice settings ("Read about Echo again").
+
+Everything in 1.5.0 is included (Pineapples rebuilt, less repetitive sessions, Echo voice recordings, status summary, diagnostics centre and a simulated device).
+
+This is a controlled-validation beta. Pineapples, the stop and two-motor output have been tested in automated tests and with the simulated device only, NOT with a physical device. Always be ready to switch your device off by hand. Following the music works only with the simulated device. Your profiles, preferences, history, music, recordings and settings are kept. No new permissions.

@@ -186,9 +186,16 @@ class EchoLevelSlider extends StatelessWidget {
 
 /// Echo's consent explanation and choice, for one profile.
 class EchoConsentPanel extends StatelessWidget {
-  const EchoConsentPanel({super.key, required this.profileName});
+  const EchoConsentPanel({
+    super.key,
+    required this.profileName,
+    this.readOnly = false,
+  });
 
   final String profileName;
+
+  /// Shown again from Echo settings: the explanation without the button.
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -221,18 +228,29 @@ class EchoConsentPanel extends StatelessWidget {
               '• Never uploads or shares recordings. Encrypted backups include them only if you export one.',
         ),
         const SizedBox(height: 8),
+        const NoticePanel(
+          title: 'Worth knowing',
+          tone: NoticeTone.warning,
+          body:
+              'Hearing a voice often during intimate moments can build an association '
+              'with that voice. Associations like this can last after you turn Echo off, '
+              'delete recordings or uninstall Velvet. Use Echo only if you are comfortable with that.',
+        ),
+        const SizedBox(height: 8),
         Text(
           'Only import recordings you have the right to use, and of people who agreed to them being used this way. '
           'You can turn Echo off again at any time in Echo › Voice settings.',
           style: style.text.caption,
         ),
-        const SizedBox(height: 16),
-        VelvetButton(
-          label: 'I understand, turn on Echo',
-          kind: VelvetButtonKind.primary,
-          icon: VelvetIcons.voice,
-          onPressed: echo.giveConsent,
-        ),
+        if (!readOnly) ...<Widget>[
+          const SizedBox(height: 16),
+          VelvetButton(
+            label: 'I understand, turn on Echo',
+            kind: VelvetButtonKind.primary,
+            icon: VelvetIcons.voice,
+            onPressed: echo.giveConsent,
+          ),
+        ],
       ],
     );
   }
