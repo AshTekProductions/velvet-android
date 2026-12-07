@@ -86,9 +86,12 @@ class LovenseModelsTest {
         }
     }
 
-    @Test fun `nothing is claimed as hardware validated without physical testing`() {
+    @Test fun `only the Edge is hardware validated, from the physical stop checks`() {
         // Change only when a model has been controlled and stopped on real hardware.
-        assertTrue(LovenseModels.ALL.none { it.status == CompatibilityStatus.HARDWARE_VALIDATED })
+        assertEquals(
+            listOf("P"),
+            LovenseModels.ALL.filter { it.status == CompatibilityStatus.HARDWARE_VALIDATED }.map { it.identifier },
+        )
     }
 
     @Test fun `registry is consistent`() {

@@ -327,7 +327,9 @@ class _Shortcuts extends StatelessWidget {
         ),
         if (followMusic)
           VelvetButton(
-            label: simulated ? 'Follow music (simulated)' : 'Follow music',
+            label: simulated
+                ? 'Follow music (simulated)'
+                : 'Follow music (beta)',
             icon: VelvetIcons.music,
             kind: VelvetButtonKind.quiet,
             expand: false,

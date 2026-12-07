@@ -69,11 +69,12 @@ class DevicesScreen extends StatelessWidget {
                       '${caps.verifiedDeviceSideTimeout ? 'stops on its own if disconnected' : 'not known to stop on its own if disconnected'}',
                       style: style.text.caption,
                     ),
-                    if (!caps.safetyValidated)
-                      Text(
-                        'Hardware failure behaviour not yet validated for this model.',
-                        style: style.text.caption,
-                      ),
+                    Text(
+                      caps.safetyValidated
+                          ? 'Emergency stop checked on a physical device of this model. Music timing not yet verified.'
+                          : 'Hardware failure behaviour not yet validated for this model.',
+                      style: style.text.caption,
+                    ),
                   ],
                 ],
               ),

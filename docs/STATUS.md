@@ -1,8 +1,12 @@
-# Implementation status, 2026-12-06 (v1.6.0+12, controlled-validation beta)
+# Implementation status, 2026-12-07 (v1.7.0+13, controlled-validation beta)
 
-## Unreleased (branch milestone/1.6-follow-music-physical): Follow Music gate per model
+## v1.7.0: Follow Music on the Edge 2 (beta)
 
-The global `MUSIC_ON_PHYSICAL_DEVICES` switch is replaced by a per-model rule: music may drive a physical device only if its model is `HARDWARE_VALIDATED`. No model is, so nothing changes for users yet. Now Playing states the lock plainly and offers "Follow music" where allowed. `FollowMusicPhysicalPathTest` drives Follow Music through the real Lovense pipeline and a simulated Edge 2 (test-only validated copy): about 15 commands per second, no faults over 60 s, pause gives 0 on both motors, Pineapples stops both within 60 ms (virtual time), disabled motor never moves. Not physical evidence. Unlock checks: `PHYSICAL_VALIDATION.md` section 0.
+The user ran checks A-D of `PHYSICAL_VALIDATION.md` on a physical Edge 2 with 1.6.0 and reported all four passed (2026-12-07). The Edge model ("P") is now `HARDWARE_VALIDATED`, which unlocks Follow Music for it only. Every other model stays locked. Music timing on the device is not yet physically verified (checks E-H), so the UI labels it beta. Diagnostics reports for A-D were not received by the developer; the result rests on the user's observations.
+
+### Per-model gate (built before the checks)
+
+The global `MUSIC_ON_PHYSICAL_DEVICES` switch is replaced by a per-model rule: music may drive a physical device only if its model is `HARDWARE_VALIDATED`. (At the time, no model was.) Now Playing states the lock plainly and offers "Follow music" where allowed. `FollowMusicPhysicalPathTest` drives Follow Music through the real Lovense pipeline and a simulated Edge 2 (test-only validated copy): about 15 commands per second, no faults over 60 s, pause gives 0 on both motors, Pineapples stops both within 60 ms (virtual time), disabled motor never moves. Not physical evidence. Unlock checks: `PHYSICAL_VALIDATION.md` section 0.
 
 ## v1.6.0: corrective milestone
 

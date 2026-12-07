@@ -361,7 +361,8 @@ class _FollowMusicStatus extends StatelessWidget {
     if (following) {
       text = d.simulated
           ? 'Following this music on the simulated device. Nothing physical moves.'
-          : 'Following this music on ${d.displayName}.';
+          : 'Following this music on ${d.displayName}. Music timing on this '
+                'device is still being checked; Pineapples stops at once.';
     } else if (s.isActive) {
       text =
           'A pattern session is running. End it to follow the music instead.';
@@ -371,7 +372,10 @@ class _FollowMusicStatus extends StatelessWidget {
     } else if (d.simulated) {
       text = 'Follow Music: ready with the simulated device. Nothing physical moves.';
     } else if (available) {
-      text = 'Follow Music: ready with ${d.displayName}.';
+      text =
+          'Follow Music: ready with ${d.displayName} (beta). Its stop has '
+          'been checked on the device; music timing is still being checked. '
+          'Music never starts a session by itself.';
     } else {
       text =
           'Follow Music: locked for ${d.displayName} until its stop has been '
@@ -402,7 +406,7 @@ class _FollowMusicStatus extends StatelessWidget {
                 key: const ValueKey<String>('now-playing-follow-music'),
                 label: d.simulated
                     ? 'Follow music (simulated)'
-                    : 'Follow music',
+                    : 'Follow music (beta)',
                 icon: VelvetIcons.music,
                 kind: VelvetButtonKind.quiet,
                 onPressed: () =>

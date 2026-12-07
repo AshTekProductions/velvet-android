@@ -35,9 +35,9 @@ import kotlin.math.sin
  * Lovense command pipeline and a simulated Edge 2 that answers like the
  * hardware (writes take 10 ms, "OK;" after 40 ms, or no "OK;" at all).
  *
- * The production gate refuses music for any model not physically validated;
- * here a validated copy of the Edge model exists only inside the test, to
- * prove the path is ready for the day the real Edge 2 passes its stop checks.
+ * The production gate refuses music for any model not physically validated.
+ * The Edge (stop checked on a physical Edge 2) is the only one allowed;
+ * music timing on the real device is still to be checked.
  * Nothing here is evidence of physical behaviour.
  */
 class FollowMusicPhysicalPathTest {
@@ -48,7 +48,7 @@ class FollowMusicPhysicalPathTest {
     private val follower = MusicFollower(hub, clock)
     private val analyser = MusicAnalyser(rate)
     private val edge: LovenseModel = LovenseModels.ALL.first { it.identifier == "P" }
-    private val validatedEdgeForTest = edge.copy(status = CompatibilityStatus.HARDWARE_VALIDATED)
+    private val dolce: LovenseModel = LovenseModels.ALL.first { it.identifier == "J" }
     private val finished = mutableListOf<SessionRecord>()
 
     // 120 BPM: a low thump on every beat, a high tick off the beat, over a quiet drone.
@@ -120,16 +120,19 @@ class FollowMusicPhysicalPathTest {
     }
 
     private fun following(writeOnly: Boolean = false, shares: List<Double>? = null): Pair<SimulatedLovenseDevice, SessionRuntime> {
-        val device = SimulatedLovenseDevice(scheduler, validatedEdgeForTest)
+        val device = SimulatedLovenseDevice(scheduler, edge)
         if (writeOnly) device.repliesOk = false
         val runtime = runtimeFor(device)
         assertTrue(start(runtime, shares) is StartResult.Started)
         return device to runtime
     }
 
-    @Test fun `the real Edge 2 stays locked out of Follow Music until it is physically validated`() {
-        assertEquals("guard: no model is validated without physical evidence", CompatibilityStatus.PROTOCOL_IMPLEMENTED, edge.status)
-        val device = SimulatedLovenseDevice(scheduler, edge)
+    @Test fun `only the stop-validated Edge may follow music, every other model stays locked`() {
+        assertEquals(CompatibilityStatus.HARDWARE_VALIDATED, edge.status)
+        for (model in LovenseModels.ALL.filter { it.controllable && it.identifier != "P" }) {
+            assertTrue("${model.name} is not validated", model.status != CompatibilityStatus.HARDWARE_VALIDATED)
+        }
+        val device = SimulatedLovenseDevice(scheduler, dolce)
         val runtime = runtimeFor(device)
         assertEquals(StartResult.Refused(StartRefusal.MUSIC_NEEDS_SIMULATED_DEVICE), start(runtime))
         play(device, 2_000)

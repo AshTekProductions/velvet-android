@@ -212,7 +212,9 @@ class _ActiveSessionScreenState extends State<ActiveSessionScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Text(
-            'Following the music · simulated device only, nothing physical is controlled',
+            sessions.device.simulated
+                ? 'Following the music · simulated device only, nothing physical is controlled'
+                : 'Following the music · music timing on this device is still being checked; Pineapples stops at once',
             style: style.text.caption,
             textAlign: TextAlign.center,
           ),
