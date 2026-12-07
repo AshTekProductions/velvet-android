@@ -85,7 +85,7 @@ class StatusSummary extends StatelessWidget {
         VelvetIcons.bluetooth,
         '${d.displayName} connected'
         '${d.batteryPercent == null ? '' : ' · battery ${d.batteryPercent}%'}'
-        '${d.capabilities?.safetyValidated == true ? '' : ' · not yet physically validated'}',
+        '${d.capabilities?.safetyValidated == true ? ' · stop checked on this model' : ' · not yet physically validated'}',
         VelvetColors.ok,
       ),
       DeviceLinkState.connecting || DeviceLinkState.identifying => const _Line(

@@ -98,7 +98,8 @@ object LovenseModels {
         single("S", "Lovense Lush", listOf("Lush 2", "Lush 3", "Lush 4"), "One vibration motor. The Lush revisions report the same identifier; revision-specific behaviour has not been verified."),
         single("AN", "Lovense Lush Anal", notes = "One vibration motor."),
         single("Z", "Lovense Hush", listOf("Hush 2"), "One vibration motor. Hush 2 is believed to report the same identifier; not yet verified."),
-        dual("P", "Lovense Edge", listOf("Edge 2"), "Two independently addressed vibration motors (Vibrate1, Vibrate2); which motor sits where has not been physically verified. Edge 2 is believed to report the same identifier; not yet verified."),
+        // Stop validated on a physical Edge 2 (checks A-D of docs/PHYSICAL_VALIDATION.md, 2026-12-07).
+        dual("P", "Lovense Edge", listOf("Edge 2"), "Two independently addressed vibration motors (Vibrate1, Vibrate2). An Edge 2 reports this identifier, and its emergency stop was checked on the device (2026-12-07): both motors stopped within half a second at medium and maximum intensity and immediately after starting; a disconnection was reported honestly. The original Edge reports the same identifier and cannot be told apart. Which motor sits where, and music timing, have not been physically verified.", CompatibilityStatus.HARDWARE_VALIDATED),
         dual("J", "Lovense Dolce", notes = "Two independently addressed vibration motors (Vibrate1, Vibrate2); which motor sits where has not been physically verified."),
         single("EL", "Lovense Ridge", notes = "Vibration only. Ridge also rotates; Velvet never starts rotation."),
         single("X", "Lovense Ferri", notes = "One vibration motor."),
@@ -165,8 +166,8 @@ object LovenseModels {
     private fun single(id: String, name: String, also: List<String> = emptyList(), notes: String) =
         LovenseModel(id, name, also, OutputScheme.SINGLE, CompatibilityStatus.PROTOCOL_IMPLEMENTED, 1, "$notes $EVIDENCE")
 
-    private fun dual(id: String, name: String, also: List<String> = emptyList(), notes: String) =
-        LovenseModel(id, name, also, OutputScheme.DUAL, CompatibilityStatus.PROTOCOL_IMPLEMENTED, 2, "$notes $EVIDENCE")
+    private fun dual(id: String, name: String, also: List<String> = emptyList(), notes: String, status: CompatibilityStatus = CompatibilityStatus.PROTOCOL_IMPLEMENTED) =
+        LovenseModel(id, name, also, OutputScheme.DUAL, status, 2, "$notes $EVIDENCE")
 
     private fun investigating(id: String?, name: String, notes: String) =
         LovenseModel(id, name, scheme = null, status = CompatibilityStatus.UNDER_INVESTIGATION, vibrationMotors = 0, notes = notes)

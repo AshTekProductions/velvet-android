@@ -35,15 +35,19 @@ object SafetyController {
         shares == null || (shares.size <= MAX_ACTUATOR_CHANNELS && shares.all { !it.isNaN() && it in 0.0..1.0 })
 
     /**
-     * Whether music-driven output may reach a physical device. False until
-     * the person has validated it on hardware and asked for it: "Follow
-     * music" then runs on the simulated device only.
+     * Music-driven output may reach a physical device only if that model has
+     * been physically validated (its stop checked on real hardware, see
+     * docs/PHYSICAL_VALIDATION.md), which is recorded per model as
+     * CompatibilityStatus.HARDWARE_VALIDATED and reported as
+     * DeviceCapabilities.safetyValidated. Until then "Follow music" runs on
+     * the simulated device only. Never inferred from automated tests.
      */
-    const val MUSIC_ON_PHYSICAL_DEVICES: Boolean = false
+    fun musicAllowed(simulatedDevice: Boolean, physicallyValidated: Boolean): Boolean =
+        simulatedDevice || physicallyValidated
 
-    /** Refusal for a music-driven session on [simulatedDevice], or null if allowed. */
-    fun checkSource(source: PatternSource, simulatedDevice: Boolean): StartRefusal? =
-        if (source == PatternSource.MUSIC && !simulatedDevice && !MUSIC_ON_PHYSICAL_DEVICES) {
+    /** Refusal for a music-driven session, or null if allowed. */
+    fun checkSource(source: PatternSource, simulatedDevice: Boolean, physicallyValidated: Boolean): StartRefusal? =
+        if (source == PatternSource.MUSIC && !musicAllowed(simulatedDevice, physicallyValidated)) {
             StartRefusal.MUSIC_NEEDS_SIMULATED_DEVICE
         } else {
             null

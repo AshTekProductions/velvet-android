@@ -82,11 +82,11 @@ While a session runs, `SessionOutbox` writes an encrypted "active" marker every 
 
 Resonance (1.4.0) is a separate subsystem: its player and service have no reference to `VelvetCore`, and since 1.5.0 the core only reads its analysis (see Following the music below). `ResonanceService` is a Media3 `MediaSessionService` running ExoPlayer, with a custom audio processor that feeds the music analyser before volume is applied. The activity talks to it through a `MediaController` in `ResonanceBridge`. The UI talks to the bridge through its own method and event channels (`velvet/resonance*`). Playback runs on Media3's thread and the session pipeline runs on the core thread, so music cannot delay emergency stop, BLE or cutoffs. Rendering follows the same rules as the rest of the app: the visualiser redraws only when an analysis frame arrives, frames are sent only while a visualiser is visible and music plays, and nothing is sent with the screen off. Full details, accuracy and measurements are in `docs/RESONANCE.md`.
 
-### Following the music (1.5.0, simulated device only)
+### Following the music (simulated device; Edge 2 since 1.7.0)
 
 A session started with *Follow music* uses `PatternSource.MUSIC`. `MusicFollower` reads Resonance's analysis through its own `AnalysisHub` read cursor (so the visualiser and the follower never take each other's onsets), using `MusicClock` to find the frame being heard now. It returns a requested level per channel, and `SessionRuntime` applies every cap exactly as for patterns. Paused music or missing analysis gives 0. Music never starts a session.
 
-`SafetyController.MUSIC_ON_PHYSICAL_DEVICES` is `false`: the core refuses a music-sourced session on any physical device, and the UI offers it only with the simulated device. Changing this needs physical validation first.
+`SafetyController.musicAllowed`: the core refuses a music-sourced session on any physical device whose model is not `HARDWARE_VALIDATED` (stop checked on real hardware). Only the Edge ("P") is, since 1.7.0. The UI mirrors this rule (`DeviceState.followMusicAvailable`).
 
 ## Echo (voice recordings)
 

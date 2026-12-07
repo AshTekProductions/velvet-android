@@ -25,7 +25,7 @@ Verification kinds: **A** = automated test, **S** = simulated device on the emul
 | More Like That | Records explicit positive feedback (used by Adaptive from the next session) | Next session | A |
 | Never Again | Records negative feedback and switches to a different pattern now | Immediate | A |
 | Surprise Me | Switches to a different texture now; not recorded as feedback | Immediate | A |
-| Follow music | Output follows Resonance analysis. Refused on physical devices in this build (`MUSIC_ON_PHYSICAL_DEVICES = false`) | Chosen at start | A: `follow-music sessions are refused on physical devices…`; S: motors at 0% with music paused |
+| Follow music | Output follows Resonance analysis. Allowed on the simulated device and on models whose stop is physically validated (the Edge since 1.7.0); refused on every other physical device | Chosen at start | A: `follow-music sessions are refused on physical devices…`; S: motors at 0% with music paused |
 | Pineapples | Ends the session, revokes the output token, stops every motor, stops Echo | Immediate | A: `EmergencyStopTest`; S: emulator |
 
 ## Safety settings (Settings › Safety, profile boundaries)

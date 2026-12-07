@@ -20,6 +20,20 @@ class ChangelogEntry {
 /// changes; the first entry is the one shown after an update.
 const List<ChangelogEntry> changelog = <ChangelogEntry>[
   ChangelogEntry(
+    versionName: '1.7.0',
+    versionCode: 13,
+    changes: <String>[
+      'Follow Music now works with the Lovense Edge 2 (beta). Its emergency '
+          'stop has been checked on a real Edge 2; music timing on the device '
+          'is still being checked. Pineapples stops it at once.',
+      'Start it from Now Playing or Home with "Follow music (beta)". Music '
+          'never starts a session by itself, and pausing the music stills the '
+          'motors.',
+      'Every other device stays on patterns only until its stop has been '
+          'checked on real hardware.',
+    ],
+  ),
+  ChangelogEntry(
     versionName: '1.6.0',
     versionCode: 12,
     changes: <String>[

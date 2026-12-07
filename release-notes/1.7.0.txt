@@ -1,0 +1,7 @@
+Velvet 1.7.0 (beta, controlled validation)
+
+- Follow Music now works with the Lovense Edge 2 (beta). Start it with "Follow music (beta)" on Now Playing or Home while a song plays. Both motors follow the beat; pausing the music stills them; Pineapples stops everything at once.
+- The Edge 2's emergency stop was checked on a real device (medium and maximum intensity, straight after starting, and disconnection). Music timing on the device has NOT been checked yet.
+- Every other device stays on patterns only until its stop has been checked on real hardware. The original Lovense Edge reports the same model code as the Edge 2, so it is included.
+
+Always be ready to switch your device off by hand. Your profiles, preferences, history, music, recordings and settings are kept. No new permissions.

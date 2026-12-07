@@ -177,7 +177,7 @@ class SessionRuntime(
         if (!SafetyController.anyChannelEnabled(request.limits, channels)) {
             return StartResult.Refused(StartRefusal.NO_OUTPUT_ENABLED)
         }
-        SafetyController.checkSource(request.spec.source, device.simulated)?.let { return StartResult.Refused(it) }
+        SafetyController.checkSource(request.spec.source, device.simulated, device.capabilities?.safetyValidated == true)?.let { return StartResult.Refused(it) }
         // A stop still being sent (for example from Pineapples with no session) finishes first.
         if (device.stopInProgress || standaloneStop == STANDALONE_PENDING) {
             return StartResult.Refused(StartRefusal.STOP_IN_PROGRESS)

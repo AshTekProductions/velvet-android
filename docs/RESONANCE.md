@@ -51,11 +51,11 @@ The v3 → v4 migration adds four tables to the encrypted database: `music_sourc
 - During a session, compact music controls appear at the end of the scrollable session details. They are never pinned and never placed near Pineapples, and Pineapples works the same with music queued (tested on several screen sizes).
 - Audio runs on Media3's own playback thread and the main thread. The session tick, limits, emergency stop and BLE pipeline run on the core thread, so music cannot delay them.
 
-## Following the music (1.5.0): simulated device only
+## Following the music: simulated device, and the Edge 2 since 1.7.0 (beta)
 
-A session can be started with *Follow music* (Home shortcut, shown only while the simulated device is connected). Output then follows the analysis of the music being heard: low hits and bass on motor 1, snare-like and cymbal-like hits plus mid and treble on motor 2, over a floor set by the music's loudness. Every session cap applies as usual, and paused music drives nothing (0%).
+A session can be started with *Follow music* (Now Playing or Home, shown only when the connected device may follow music). Output then follows the analysis of the music being heard: low hits and bass on motor 1, snare-like and cymbal-like hits plus mid and treble on motor 2, over a floor set by the music's loudness. Every session cap applies as usual, and paused music drives nothing (0%).
 
-- **Not available for physical devices in this build.** `SafetyController.MUSIC_ON_PHYSICAL_DEVICES = false`, so the native core refuses it for any real device, whatever the UI asks. Velvet never claims that a physical device moves to music.
+- **Physical devices: only models whose stop has been checked on real hardware.** Since 1.7.0 that is the Edge ("P"; an Edge 2 passed the stop checks on 2026-12-07; the original Edge reports the same code). Every other model is refused by the native core whatever the UI asks. Music timing on the Edge 2 has not been physically checked yet (PHYSICAL_VALIDATION.md, E-H), so it is labelled beta.
 - Music still never starts a session. Starting music during a normal session doesn't change the pattern, and pausing music in a follow-music session drops output to 0 without ending the session.
 - The follower reads the analysis through its own cursor, so the visualiser keeps working unchanged.
 - Diagnostics show the music signal path: follower status, analysis frames and hits used, frames committed and held, the newest analysis position, the player position, and whether music on physical devices is allowed (false).

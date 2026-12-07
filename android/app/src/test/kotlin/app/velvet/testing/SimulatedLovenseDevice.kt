@@ -76,7 +76,7 @@ class SimulatedLovenseDevice(
         reportsBattery = true,
         acknowledgesCommands = true,
         verifiedDeviceSideTimeout = false,
-        safetyValidated = false,
+        safetyValidated = model.status == app.velvet.bluetooth.lovense.CompatibilityStatus.HARDWARE_VALIDATED,
         channels = model.channels,
     )
     override var listener: DeviceAdapterListener? = null
